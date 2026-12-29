@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { formatBaseMoney } from "@/engine/currency";
 
 type ChartRange = "30D" | "90D" | "ALL";
@@ -14,6 +14,7 @@ interface PriceChartProps {
 export function PriceChart({ ticker, priceHistory, isBankrupt }: PriceChartProps) {
   const [range, setRange] = useState<ChartRange>("30D");
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const gradId = useId();
 
   const visiblePoints = useMemo(() => {
     if (priceHistory.length === 0) return [0];
@@ -36,13 +37,13 @@ export function PriceChart({ ticker, priceHistory, isBankrupt }: PriceChartProps
     const span = max - min || 1;
 
     const width = 560;
-    const height = 180;
+    const height = 160;
     const pts = visiblePoints.map((val, idx) => {
       const x =
         visiblePoints.length === 1
           ? width / 2
           : (idx / (visiblePoints.length - 1)) * width;
-      const y = height - 14 - ((val - min) / span) * (height - 28);
+      const y = height - 12 - ((val - min) / span) * (height - 24);
       return { x, y, val };
     });
 
@@ -64,9 +65,15 @@ export function PriceChart({ ticker, priceHistory, isBankrupt }: PriceChartProps
 
   const strokeColor = isBankrupt ? "#EF4444" : isPositive ? "#22C55E" : "#EF4444";
 
+  const updateScrubIndex = (clientX: number, rect: DOMRect) => {
+    if (rect.width <= 0 || coords.length === 0) return;
+    const relX = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    setHoverIdx(Math.round(relX * (coords.length - 1)));
+  };
+
   return (
-    <div className="rounded-lg bg-surface p-4">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+    <div className="rounded-lg bg-surface p-3.5">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3 text-xs">
           <span className="font-mono text-[#EDF2F7] tabular-nums">
             {activePoint ? formatBaseMoney(activePoint.val) : formatBaseMoney(last)}
@@ -91,6 +98,7 @@ export function PriceChart({ ticker, priceHistory, isBankrupt }: PriceChartProps
             <button
               key={r}
               type="button"
+              aria-pressed={range === r}
               onClick={() => {
                 setRange(r);
                 setHoverIdx(null);
@@ -109,32 +117,35 @@ export function PriceChart({ ticker, priceHistory, isBankrupt }: PriceChartProps
 
       <div className="relative">
         <svg
-          viewBox="0 0 560 180"
-          className="h-44 w-full select-none overflow-visible"
+          viewBox="0 0 560 160"
+          className="h-36 w-full touch-pan-y select-none overflow-visible"
           role="img"
           aria-label={`${ticker} ${range} price chart`}
           onMouseLeave={() => setHoverIdx(null)}
-          onMouseMove={(e) => {
-            const rect = e.currentTarget.getBoundingClientRect();
-            if (rect.width <= 0 || coords.length === 0) return;
-            const relX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-            const idx = Math.round(relX * (coords.length - 1));
-            setHoverIdx(idx);
+          onMouseMove={(e) =>
+            updateScrubIndex(e.clientX, e.currentTarget.getBoundingClientRect())
+          }
+          onTouchMove={(e) => {
+            const touch = e.touches[0];
+            if (touch) {
+              updateScrubIndex(touch.clientX, e.currentTarget.getBoundingClientRect());
+            }
           }}
+          onTouchEnd={() => setHoverIdx(null)}
         >
           <defs>
-            <linearGradient id={`fp-grad-${ticker}`} x1="0" y1="0" x2="0" y2="1">
+            <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor={strokeColor} stopOpacity="0.18" />
               <stop offset="100%" stopColor={strokeColor} stopOpacity="0.0" />
             </linearGradient>
           </defs>
 
           {/* Subtle horizontal guide lines */}
-          <line x1="0" y1="20" x2="560" y2="20" stroke="rgba(255,255,255,0.05)" strokeWidth="1" />
-          <line x1="0" y1="90" x2="560" y2="90" stroke="rgba(255,255,255,0.05)" strokeWidth="1" />
-          <line x1="0" y1="160" x2="560" y2="160" stroke="rgba(255,255,255,0.05)" strokeWidth="1" />
+          <line x1="0" y1="18" x2="560" y2="18" stroke="rgba(255,255,255,0.05)" strokeWidth="1" />
+          <line x1="0" y1="80" x2="560" y2="80" stroke="rgba(255,255,255,0.05)" strokeWidth="1" />
+          <line x1="0" y1="142" x2="560" y2="142" stroke="rgba(255,255,255,0.05)" strokeWidth="1" />
 
-          {areaD && <path d={areaD} fill={`url(#fp-grad-${ticker})`} />}
+          {areaD && <path d={areaD} fill={`url(#${gradId})`} />}
           {pathD && (
             <path
               d={pathD}
@@ -152,7 +163,7 @@ export function PriceChart({ ticker, priceHistory, isBankrupt }: PriceChartProps
                 x1={activePoint.x}
                 y1="6"
                 x2={activePoint.x}
-                y2="174"
+                y2="154"
                 stroke="rgba(255,255,255,0.18)"
                 strokeWidth="1"
                 strokeDasharray="3 3"

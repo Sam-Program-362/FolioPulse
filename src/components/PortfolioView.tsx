@@ -40,7 +40,7 @@ export function PortfolioView({ sim, summary, onSelectTicker }: PortfolioViewPro
             {positions.map((pos) => {
               const co = sim.companies[pos.ticker];
               if (!co) return null;
-              const mv = co.priceCents * pos.shares;
+              const mv = co.status === "ACTIVE" ? co.priceCents * pos.shares : 0;
               const pnl = mv - pos.totalInvestedCents;
               const pct = calcReturnPct(pos.totalInvestedCents, mv);
               return (

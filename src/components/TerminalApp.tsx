@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   Briefcase,
@@ -51,14 +51,20 @@ const MACRO_LABELS: Record<MacroPhase, { label: string; tone: string }> = {
   RECOVERY: { label: "Recovery", tone: "text-gain" },
 };
 
-const SECTORS: ("ALL" | SectorId)[] = [
-  "ALL",
-  "TECH",
-  "ENERGY",
-  "CONSUMER",
-  "HEALTHCARE",
-  "FINANCE",
-  "STARTUPS",
+const SECTOR_PILLS: { id: "ALL" | SectorId; shortLabel: string }[] = [
+  { id: "ALL", shortLabel: "All" },
+  { id: "TECH", shortLabel: "Tech" },
+  { id: "ENERGY", shortLabel: "Energy" },
+  { id: "CONSUMER", shortLabel: "Consumer" },
+  { id: "HEALTHCARE", shortLabel: "Health" },
+  { id: "FINANCE", shortLabel: "Finance" },
+  { id: "STARTUPS", shortLabel: "Startups" },
+];
+
+const DESK_TABS: { id: DeskSubTab; label: string }[] = [
+  { id: "trade", label: "Trade & Position" },
+  { id: "filings", label: "Quarterly Filings" },
+  { id: "portfolio", label: "Portfolio & Ledger" },
 ];
 
 // Active-play tick intervals (ms per in-game trading day):
@@ -76,6 +82,11 @@ export function TerminalApp() {
       nowTimestampMs: 1_767_000_000_000,
     })
   );
+  // Keep a ref synced to latest simulation state so trade handlers & ticks
+  // execute purely outside state updaters (safe under React 18 batching & StrictMode).
+  const simRef = useRef<SimulationState>(sim);
+  simRef.current = sim;
+
   const [selectedTicker, setSelectedTicker] = useState<string>("VLTG");
   const [mobileTab, setMobileTab] = useState<MobileTab>("portfolio");
   const [deskTab, setDeskTab] = useState<DeskSubTab>("trade");
@@ -94,67 +105,84 @@ export function TerminalApp() {
       id: "init-2",
       day: 1,
       kind: "EARNINGS",
-      headline: "4 historical quarters loaded across all 24 listed companies.",
+      ticker: "VLTG",
+      headline:
+        "VoltGrid Storage (VLTG) enters Year 1 with +20% YoY revenue growth and 0.25x debt-to-equity.",
+    },
+    {
+      id: "init-3",
+      day: 1,
+      kind: "EARNINGS",
+      ticker: "HYPR",
+      headline:
+        "HyperNova AI Cloud (HYPR) filings flag 2.98x leverage and negative operating cash flow despite heavy buzz.",
+    },
+    {
+      id: "init-4",
+      day: 1,
+      kind: "MACRO",
+      headline:
+        "Macro baseline: Expansion regime with 4.00% base lending rate across all 6 market sectors.",
     },
   ]);
 
   const advanceOneDay = useCallback(() => {
-    setSim((prev) => {
-      const res = stepTradingDay(prev);
-      const nextEvents: FeedEvent[] = [];
+    const prev = simRef.current;
+    const res = stepTradingDay(prev);
+    simRef.current = res.state;
+    setSim(res.state);
 
-      if (res.macroChangedTo) {
+    const nextEvents: FeedEvent[] = [];
+
+    if (res.macroChangedTo) {
+      nextEvents.push({
+        id: `macro-${res.state.currentDay}`,
+        day: res.state.currentDay,
+        kind: "MACRO",
+        headline: `Economy shifted into ${MACRO_LABELS[res.macroChangedTo].label} (base rate ${(
+          res.state.interestRateBps / 100
+        ).toFixed(2)}%).`,
+      });
+    }
+
+    if (res.bankruptTickers.length > 0) {
+      for (const t of res.bankruptTickers) {
+        const co = res.state.companies[t];
         nextEvents.push({
-          id: `macro-${res.state.currentDay}`,
+          id: `bk-${res.state.currentDay}-${t}`,
           day: res.state.currentDay,
-          kind: "MACRO",
-          headline: `Economy shifted into ${MACRO_LABELS[res.macroChangedTo].label} (base rate ${(
-            res.state.interestRateBps / 100
-          ).toFixed(2)}%).`,
+          kind: "BANKRUPTCY",
+          ticker: t,
+          headline: `${co?.name ?? t} (${t}) filed for bankruptcy; shares wiped out.`,
         });
       }
-
-      if (res.bankruptTickers.length > 0) {
-        for (const t of res.bankruptTickers) {
-          const co = res.state.companies[t];
-          nextEvents.push({
-            id: `bk-${res.state.currentDay}-${t}`,
-            day: res.state.currentDay,
-            kind: "BANKRUPTCY",
-            ticker: t,
-            headline: `${co?.name ?? t} (${t}) filed for bankruptcy; shares wiped out.`,
-          });
-        }
-        if (prev.clock.autoPauseOnMajorEvent) {
-          setSpeed(0);
-        }
+      if (prev.clock.autoPauseOnMajorEvent) {
+        setSpeed(0);
       }
+    }
 
-      if (res.dividendsPaidCents > 0) {
-        nextEvents.push({
-          id: `div-${res.state.currentDay}`,
-          day: res.state.currentDay,
-          kind: "DIVIDEND",
-          headline: `Quarterly dividends credited: +${formatBaseMoney(res.dividendsPaidCents)} cash.`,
-        });
-      }
+    if (res.dividendsPaidCents > 0) {
+      nextEvents.push({
+        id: `div-${res.state.currentDay}`,
+        day: res.state.currentDay,
+        kind: "DIVIDEND",
+        headline: `Quarterly dividends credited: +${formatBaseMoney(res.dividendsPaidCents)} cash.`,
+      });
+    }
 
-      if (res.earningsPublishedTickers.length > 0) {
-        const cal = getCalendarDate(res.state.currentDay);
-        nextEvents.push({
-          id: `earn-${res.state.currentDay}`,
-          day: res.state.currentDay,
-          kind: "EARNINGS",
-          headline: `Year ${cal.year} Q${cal.quarter} filings published for ${res.earningsPublishedTickers.length} companies.`,
-        });
-      }
+    if (res.earningsPublishedTickers.length > 0) {
+      const cal = getCalendarDate(res.state.currentDay);
+      nextEvents.push({
+        id: `earn-${res.state.currentDay}`,
+        day: res.state.currentDay,
+        kind: "EARNINGS",
+        headline: `Year ${cal.year} Q${cal.quarter} filings published for ${res.earningsPublishedTickers.length} companies.`,
+      });
+    }
 
-      if (nextEvents.length > 0) {
-        setFeed((curr) => [...nextEvents, ...curr].slice(0, 30));
-      }
-
-      return res.state;
-    });
+    if (nextEvents.length > 0) {
+      setFeed((curr) => [...nextEvents, ...curr].slice(0, 30));
+    }
   }, []);
 
   useEffect(() => {
@@ -192,43 +220,40 @@ export function TerminalApp() {
   }, [sim.companyOrder, sim.companies, sectorFilter, searchQuery]);
 
   const handleBuy = useCallback((ticker: string, shares: number): string | null => {
-    let errMsg: string | null = null;
-    setSim((prev) => {
-      const res = buyShares(prev, ticker, shares);
-      if (!res.ok) {
-        errMsg = res.error ?? "Order failed.";
-        return prev;
-      }
-      return res.state;
-    });
-    return errMsg;
+    const prev = simRef.current;
+    const res = buyShares(prev, ticker, shares);
+    if (!res.ok) {
+      return res.error ?? "Order failed.";
+    }
+    simRef.current = res.state;
+    setSim(res.state);
+    return null;
   }, []);
 
   const handleSell = useCallback((ticker: string, shares: number): string | null => {
-    let errMsg: string | null = null;
-    setSim((prev) => {
-      const res = sellShares(prev, ticker, shares);
-      if (!res.ok) {
-        errMsg = res.error ?? "Order failed.";
-        return prev;
-      }
-      if (res.autopsy) {
-        setFeed((curr) =>
-          [
-            {
-              id: res.autopsy!.id,
-              day: prev.currentDay,
-              kind: "SYSTEM" as const,
-              ticker,
-              headline: `Loss Autopsy ready for ${ticker} — open Portfolio tab to review missed signals.`,
-            },
-            ...curr,
-          ].slice(0, 30)
-        );
-      }
-      return res.state;
-    });
-    return errMsg;
+    const prev = simRef.current;
+    const res = sellShares(prev, ticker, shares);
+    if (!res.ok) {
+      return res.error ?? "Order failed.";
+    }
+    simRef.current = res.state;
+    setSim(res.state);
+    if (res.autopsy) {
+      const autopsy = res.autopsy;
+      setFeed((curr) =>
+        [
+          {
+            id: autopsy.id,
+            day: prev.currentDay,
+            kind: "SYSTEM" as const,
+            ticker,
+            headline: `Loss Autopsy ready for ${ticker} — open Portfolio tab to review missed signals.`,
+          },
+          ...curr,
+        ].slice(0, 30)
+      );
+    }
+    return null;
   }, []);
 
   const selectCompany = (ticker: string) => {
@@ -236,16 +261,41 @@ export function TerminalApp() {
     setMobileTab("desk");
   };
 
+  const handleDeskTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
+    if (e.key === "ArrowRight") {
+      e.preventDefault();
+      const next = DESK_TABS[(idx + 1) % DESK_TABS.length];
+      setDeskTab(next.id);
+      document.getElementById(`desk-tab-${next.id}`)?.focus();
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      const prevTab = DESK_TABS[(idx - 1 + DESK_TABS.length) % DESK_TABS.length];
+      setDeskTab(prevTab.id);
+      document.getElementById(`desk-tab-${prevTab.id}`)?.focus();
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      setDeskTab(DESK_TABS[0].id);
+      document.getElementById(`desk-tab-${DESK_TABS[0].id}`)?.focus();
+    } else if (e.key === "End") {
+      e.preventDefault();
+      const last = DESK_TABS[DESK_TABS.length - 1];
+      setDeskTab(last.id);
+      document.getElementById(`desk-tab-${last.id}`)?.focus();
+    }
+  };
+
   return (
     <div className="flex min-h-screen flex-col bg-canvas text-[#EDF2F7]">
       {/* Compact Top Terminal Header */}
       <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-canvas/95 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-3 px-4 lg:px-6">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-7 w-7 items-center justify-center rounded-md bg-accent/15 text-accent">
+        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-2 px-3 sm:gap-3 sm:px-4 lg:px-6">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-accent/15 text-accent">
               <Activity className="h-4 w-4" strokeWidth={2.2} />
             </div>
-            <span className="text-base font-semibold tracking-tight text-white">FolioPulse</span>
+            <span className="truncate text-sm font-semibold tracking-tight text-white sm:text-base">
+              FolioPulse
+            </span>
             <span className="hidden items-center gap-1.5 border-l border-white/[0.08] pl-3 text-xs text-[#8B95A5] md:inline-flex">
               <GraduationCap className="h-3.5 w-3.5 text-accent" />
               Academy Mode
@@ -259,10 +309,10 @@ export function TerminalApp() {
           </div>
 
           {/* Clock & Speed Controls */}
-          <div className="flex items-center gap-2 sm:gap-3">
-            <div className="text-right font-mono tabular-nums">
-              <div className="text-xs text-[#EDF2F7]">
-                Y{cal.year} · Q{cal.quarter} · D{cal.dayOfQuarter}
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
+            <div className="whitespace-nowrap text-right font-mono tabular-nums">
+              <div className="text-[11px] text-[#EDF2F7] sm:text-xs">
+                Y{cal.year} Q{cal.quarter} D{cal.dayOfQuarter}
               </div>
               <div className="hidden text-[11px] text-[#8B95A5] sm:block">
                 Rate {(sim.interestRateBps / 100).toFixed(2)}%
@@ -287,9 +337,10 @@ export function TerminalApp() {
                   <button
                     key={spd}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => setSpeed(spd)}
                     aria-label={label}
-                    className={`flex items-center gap-1 rounded px-2 py-1 font-mono text-[11px] transition-colors ${
+                    className={`flex items-center gap-1 rounded px-1.5 py-1 font-mono text-[11px] transition-colors sm:px-2 ${
                       active
                         ? "bg-accent font-semibold text-[#081018]"
                         : "text-[#8B95A5] hover:text-white"
@@ -312,7 +363,7 @@ export function TerminalApp() {
               type="button"
               onClick={advanceOneDay}
               title="Advance 1 trading day"
-              className="inline-flex items-center gap-1 rounded-md border border-white/[0.1] bg-surface px-2.5 py-1.5 font-mono text-[11px] text-[#EDF2F7] transition-colors hover:bg-elevated"
+              className="inline-flex shrink-0 items-center gap-1 rounded-md border border-white/[0.1] bg-surface px-2 py-1.5 font-mono text-[11px] text-[#EDF2F7] transition-colors hover:bg-elevated sm:px-2.5"
             >
               <StepForward className="h-3 w-3 text-accent" />
               <span>+1d</span>
@@ -331,7 +382,7 @@ export function TerminalApp() {
         >
           {/* Net Worth Hero Strip */}
           <div
-            className={`border-b border-white/[0.07] px-5 py-5 ${
+            className={`border-b border-white/[0.07] px-5 py-4 ${
               mobileTab === "market" ? "hidden lg:block" : "block"
             }`}
           >
@@ -352,7 +403,7 @@ export function TerminalApp() {
               {formatBaseMoney(summary.totalNetWorthCents)}
             </div>
 
-            <div className="mt-4 grid grid-cols-2 gap-4 border-t border-white/[0.06] pt-3.5 text-xs">
+            <div className="mt-3.5 grid grid-cols-2 gap-4 border-t border-white/[0.06] pt-3 text-xs">
               <div>
                 <div className="text-[#8B95A5]">Cash Reserve</div>
                 <div className="mt-0.5 font-mono text-sm text-[#EDF2F7] tabular-nums">
@@ -385,7 +436,7 @@ export function TerminalApp() {
               mobileTab === "portfolio" ? "hidden lg:flex" : "flex"
             }`}
           >
-            <div className="space-y-2.5 border-b border-white/[0.07] px-4 py-3">
+            <div className="space-y-2 border-b border-white/[0.07] px-4 py-3">
               <div className="relative">
                 <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[#8B95A5]" />
                 <input
@@ -398,22 +449,26 @@ export function TerminalApp() {
                 />
               </div>
 
-              <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
-                {SECTORS.map((sec) => {
-                  const active = sectorFilter === sec;
-                  const label = sec === "ALL" ? "All (24)" : SECTOR_LABELS[sec].split(" ")[0];
+              <div
+                className="flex flex-wrap items-center gap-1"
+                role="group"
+                aria-label="Sector filter"
+              >
+                {SECTOR_PILLS.map((sec) => {
+                  const active = sectorFilter === sec.id;
                   return (
                     <button
-                      key={sec}
+                      key={sec.id}
                       type="button"
-                      onClick={() => setSectorFilter(sec)}
-                      className={`shrink-0 rounded px-2 py-1 text-[11px] transition-colors ${
+                      aria-pressed={active}
+                      onClick={() => setSectorFilter(sec.id)}
+                      className={`rounded px-2 py-0.5 text-[11px] transition-colors ${
                         active
                           ? "bg-elevated font-medium text-white"
                           : "text-[#8B95A5] hover:text-[#EDF2F7]"
                       }`}
                     >
-                      {label}
+                      {sec.shortLabel}
                     </button>
                   );
                 })}
@@ -436,7 +491,7 @@ export function TerminalApp() {
                     key={ticker}
                     type="button"
                     onClick={() => selectCompany(ticker)}
-                    className={`flex w-full items-center justify-between px-4 py-3 text-left transition-colors ${
+                    className={`flex w-full items-center justify-between px-4 py-2.5 text-left transition-colors ${
                       isSelected ? "bg-surface" : "hover:bg-surface/40"
                     }`}
                   >
@@ -489,62 +544,67 @@ export function TerminalApp() {
 
         {/* CENTER DESK: Active Company Chart, Fundamentals, Trade, Filings & Portfolio */}
         <section
-          className={`px-4 py-5 sm:px-6 lg:col-span-5 lg:block lg:max-h-[calc(100vh-3.5rem)] lg:overflow-y-auto lg:px-7 ${
+          className={`px-4 py-4 sm:px-6 lg:col-span-5 lg:block lg:max-h-[calc(100vh-3.5rem)] lg:overflow-y-auto lg:px-6 ${
             mobileTab === "desk" ? "block" : "hidden"
           }`}
         >
-          {/* Company Header */}
-          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.07] pb-4">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2.5">
-                <h1 className="truncate text-xl font-semibold tracking-tight text-white sm:text-2xl">
-                  {activeCompany.name}
-                </h1>
-                <span className="font-mono text-sm text-[#8B95A5]">{activeCompany.ticker}</span>
+          {/* Company Header (Side-by-side title + price for clean above-the-fold density) */}
+          <div className="border-b border-white/[0.07] pb-3.5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex items-baseline gap-2">
+                  <h1 className="truncate text-lg font-semibold tracking-tight text-white sm:text-xl">
+                    {activeCompany.name}
+                  </h1>
+                  <span className="shrink-0 font-mono text-xs text-[#8B95A5]">
+                    {activeCompany.ticker}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-xs text-[#8B95A5]">
+                  {SECTOR_LABELS[activeCompany.sector]} · Founded {activeCompany.foundedYear}
+                </p>
               </div>
-              <p className="mt-1 text-xs text-[#8B95A5]">
-                {SECTOR_LABELS[activeCompany.sector]} · Founded {activeCompany.foundedYear}
-              </p>
-              <p className="mt-1.5 text-xs leading-relaxed text-[#A3AEBE]">
-                {activeCompany.tagline}
-              </p>
-            </div>
 
-            <div className="text-right font-mono tabular-nums">
-              <div className="text-2xl font-semibold text-white">
-                {formatBaseMoney(activeCompany.priceCents)}
-              </div>
-              <div
-                className={`mt-0.5 inline-flex items-center gap-1 text-xs ${
-                  activeCompany.status === "BANKRUPT"
-                    ? "text-loss"
-                    : dayChangePct >= 0
-                    ? "text-gain"
-                    : "text-loss"
-                }`}
-              >
-                {activeCompany.status === "BANKRUPT" ? (
-                  <span>Bankrupt</span>
-                ) : (
-                  <>
-                    {dayChangePct >= 0 ? (
-                      <TrendingUp className="h-3.5 w-3.5" />
-                    ) : (
-                      <TrendingDown className="h-3.5 w-3.5" />
-                    )}
-                    <span>
-                      {dayChangePct >= 0 ? "+" : ""}
-                      {dayChangePct.toFixed(2)}% today
-                    </span>
-                  </>
-                )}
+              <div className="shrink-0 text-right font-mono tabular-nums">
+                <div className="text-xl font-semibold text-white sm:text-2xl">
+                  {formatBaseMoney(activeCompany.priceCents)}
+                </div>
+                <div
+                  className={`mt-0.5 inline-flex items-center gap-1 text-xs ${
+                    activeCompany.status === "BANKRUPT"
+                      ? "text-loss"
+                      : dayChangePct >= 0
+                      ? "text-gain"
+                      : "text-loss"
+                  }`}
+                >
+                  {activeCompany.status === "BANKRUPT" ? (
+                    <span>Bankrupt</span>
+                  ) : (
+                    <>
+                      {dayChangePct >= 0 ? (
+                        <TrendingUp className="h-3.5 w-3.5" />
+                      ) : (
+                        <TrendingDown className="h-3.5 w-3.5" />
+                      )}
+                      <span>
+                        {dayChangePct >= 0 ? "+" : ""}
+                        {dayChangePct.toFixed(2)}%
+                      </span>
+                    </>
+                  )}
+                </div>
               </div>
             </div>
+            <p className="mt-2 text-xs leading-relaxed text-[#A3AEBE]">
+              {activeCompany.tagline}
+            </p>
           </div>
 
           {/* Interactive Price Chart */}
-          <div className="mt-5">
+          <div className="mt-4">
             <PriceChart
+              key={activeCompany.ticker}
               ticker={activeCompany.ticker}
               priceHistory={activeCompany.priceHistory}
               isBankrupt={activeCompany.status === "BANKRUPT"}
@@ -553,7 +613,7 @@ export function TerminalApp() {
 
           {/* Hairline Fundamental Strip */}
           {latestReport && (
-            <div className="mt-5 grid grid-cols-2 gap-y-3 border-y border-white/[0.07] py-3.5 sm:grid-cols-4 sm:divide-x sm:divide-white/[0.07]">
+            <div className="mt-4 grid grid-cols-2 gap-y-2.5 border-y border-white/[0.07] py-3 sm:grid-cols-4 sm:divide-x sm:divide-white/[0.07]">
               <div className="sm:pr-3">
                 <div className="text-[11px] uppercase tracking-wider text-[#8B95A5]">P/E Ratio</div>
                 <div className="mt-0.5 font-mono text-sm font-medium text-white tabular-nums">
@@ -593,24 +653,26 @@ export function TerminalApp() {
           )}
 
           {/* Desk Sub-Tabs: Trade | Quarterly Filings | Portfolio */}
-          <div className="mt-5 border-b border-white/[0.08]">
-            <div className="flex items-center gap-6" role="tablist">
-              {(
-                [
-                  { id: "trade", label: "Trade & Position" },
-                  { id: "filings", label: "Quarterly Filings" },
-                  { id: "portfolio", label: "Portfolio & Ledger" },
-                ] as const
-              ).map((tab) => {
+          <div className="mt-4 border-b border-white/[0.08]">
+            <div
+              className="flex items-center gap-6"
+              role="tablist"
+              aria-label="Company desk sections"
+            >
+              {DESK_TABS.map((tab, idx) => {
                 const active = deskTab === tab.id;
                 return (
                   <button
                     key={tab.id}
+                    id={`desk-tab-${tab.id}`}
                     type="button"
                     role="tab"
+                    tabIndex={active ? 0 : -1}
                     aria-selected={active}
+                    aria-controls={`desk-panel-${tab.id}`}
                     onClick={() => setDeskTab(tab.id)}
-                    className={`border-b-2 pb-2.5 text-xs font-medium transition-colors ${
+                    onKeyDown={(e) => handleDeskTabKeyDown(e, idx)}
+                    className={`border-b-2 pb-2 text-xs font-medium transition-colors ${
                       active
                         ? "border-accent text-white"
                         : "border-transparent text-[#8B95A5] hover:text-[#EDF2F7]"
@@ -623,9 +685,15 @@ export function TerminalApp() {
             </div>
           </div>
 
-          <div className="mt-5">
+          <div
+            id={`desk-panel-${deskTab}`}
+            role="tabpanel"
+            aria-labelledby={`desk-tab-${deskTab}`}
+            className="mt-4"
+          >
             {deskTab === "trade" && (
               <TradePanel
+                key={activeCompany.ticker}
                 company={activeCompany}
                 position={sim.portfolio.positions[activeCompany.ticker]}
                 cashCents={sim.portfolio.cashCents}
@@ -715,6 +783,7 @@ export function TerminalApp() {
               <button
                 key={id}
                 type="button"
+                aria-current={active ? "page" : undefined}
                 onClick={() => setMobileTab(id)}
                 className={`flex min-h-[52px] flex-col items-center justify-center gap-1 py-2 text-[11px] font-medium transition-colors ${
                   active ? "text-accent" : "text-[#8B95A5]"
