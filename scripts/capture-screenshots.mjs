@@ -15,20 +15,23 @@ async function main() {
     await desktop.screenshot({ path: path.join(OUT_DIR, "desktop_terminal.png") });
 
     // Cross-check HYPR filings directly from The Wire + verify red-flag signals & table layout
-    await desktop.getByRole("button", { name: /Cross-check filings/i }).first().click();
-    await desktop.waitForTimeout(200);
+    const crossCheckBtn = desktop.getByRole("button", { name: /Cross-check filings/i }).first();
+    await crossCheckBtn.waitFor({ state: "visible", timeout: 10_000 });
+    await crossCheckBtn.click();
+    await desktop.waitForTimeout(250);
     await desktop.screenshot({ path: path.join(OUT_DIR, "desktop_filings.png") });
     await desktop.close();
 
     // 2. Mobile (390x844) — Wire (In-Game Internet) tab + Desk tab
     const mobile = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await mobile.goto(BASE_URL, { waitUntil: "networkidle" });
-    await mobile.getByRole("button", { name: "Wire" }).click();
-    await mobile.waitForTimeout(200);
+    const mobileNav = mobile.getByRole("navigation", { name: "Primary mobile navigation" });
+    await mobileNav.getByRole("button", { name: "Wire", exact: true }).click();
+    await mobile.waitForTimeout(250);
     await mobile.screenshot({ path: path.join(OUT_DIR, "mobile_wire.png") });
 
-    await mobile.getByRole("button", { name: "Desk" }).click();
-    await mobile.waitForTimeout(200);
+    await mobileNav.getByRole("button", { name: "Desk", exact: true }).click();
+    await mobile.waitForTimeout(250);
     await mobile.screenshot({ path: path.join(OUT_DIR, "mobile_desk.png") });
     await mobile.close();
 
@@ -39,6 +42,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(err);
+  console.error("Playwright capture failed:", err);
   process.exit(1);
 });

@@ -120,9 +120,9 @@ export function PortfolioView({ sim, summary, onSelectTicker }: PortfolioViewPro
                       Media &amp; Hype Revealed
                     </div>
                     {a.infoWarfareClues.map((clue, idx) => (
-                      <div key={idx} className="text-[11px] leading-snug text-[#D2DAE6]">
+                      <div key={`${a.id}-${clue.day}-${idx}`} className="text-[11px] leading-snug text-[#D2DAE6]">
                         <span className="font-mono text-warn">
-                          [{clue.truth.replace("_", " ")}]
+                          [{clue.truth.replaceAll("_", " ")}]
                         </span>{" "}
                         <span className="text-[#8B95A5]">
                           Day {clue.day} · {clue.sourceName}:

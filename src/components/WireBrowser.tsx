@@ -178,6 +178,7 @@ export function WireBrowser({
               <button
                 type="button"
                 aria-expanded={isExpanded}
+                aria-controls={`wire-body-${item.id}`}
                 onClick={() => setExpandedId(isExpanded ? null : item.id)}
                 className="mt-1.5 flex w-full items-start justify-between gap-2 text-left"
               >
@@ -192,7 +193,10 @@ export function WireBrowser({
               </button>
 
               {isExpanded && (
-                <div className="mt-2 space-y-2.5 border-l-2 border-white/[0.08] pl-3">
+                <div
+                  id={`wire-body-${item.id}`}
+                  className="mt-2 space-y-2.5 border-l-2 border-white/[0.08] pl-3"
+                >
                   <p className="text-xs leading-relaxed text-[#B4BECC]">{item.body}</p>
                   {item.channel !== "FILING" && item.ticker && (
                     <p className="text-[11px] text-[#8B95A5]">
