@@ -35,6 +35,47 @@ export type FundamentalRedFlag =
   | "LOW_CASH_RUNWAY"
   | "HYPE_DISCONNECT";
 
+export type WireChannel = "FILING" | "NEWS" | "SOCIAL" | "FORUM";
+
+/**
+ * Hidden ground-truth veracity of an in-game wire item.
+ * NEVER shown on the live feed; revealed retroactively inside Loss Autopsies
+ * so players learn to cross-check hype against official quarterly filings.
+ */
+export type WireTruth =
+  | "FACTUAL"
+  | "PAID_PR"
+  | "FAKE_RUMOR"
+  | "REAL_LEAK"
+  | "DELAYED_DISCLOSURE";
+
+export interface WireItem {
+  id: string;
+  day: number;
+  channel: WireChannel;
+  sourceName: string;
+  sourceHandle: string;
+  ticker?: string;
+  sector?: SectorId;
+  headline: string;
+  body: string;
+  /** Hidden truth class used by Loss Autopsies and sentiment physics */
+  truth: WireTruth;
+  /** Immediate sentiment impulse applied to target company (-0.4..+0.4) */
+  sentimentImpulse: number;
+  /** Immediate hype impulse applied to target company (0..+0.4) */
+  hypeImpulse: number;
+}
+
+export interface AutopsyWireClue {
+  day: number;
+  sourceName: string;
+  channel: WireChannel;
+  truth: WireTruth;
+  headline: string;
+  takeaway: string;
+}
+
 export interface QuarterlyReport {
   quarter: 1 | 2 | 3 | 4;
   year: number;
@@ -136,6 +177,8 @@ export interface LossAutopsyHint {
   exitRedFlags: FundamentalRedFlag[];
   priceToIntrinsicAtExit: number | null;
   summary: string;
+  /** Information warfare items (Paid PR, Fake Rumors, Delayed Disclosures, Real Leaks) linked to this loss */
+  infoWarfareClues: AutopsyWireClue[];
 }
 
 export interface PortfolioState {
@@ -174,7 +217,10 @@ export interface SimulationState {
   companyOrder: string[];
   portfolio: PortfolioState;
   clock: ClockConfig;
+  /** Rolling in-game internet wire feed (newest first, capped at 120 items) */
+  wireItems: WireItem[];
   nextTxSeq: number;
+  nextWireSeq: number;
 }
 
 export interface AfkMover {
@@ -224,4 +270,5 @@ export interface DayStepResult {
   bankruptTickers: string[];
   dividendsPaidCents: BaseCents;
   macroChangedTo: MacroPhase | null;
+  newWireItems: WireItem[];
 }

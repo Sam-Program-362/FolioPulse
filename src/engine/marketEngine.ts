@@ -1,4 +1,5 @@
 import { computeIntrinsicValueCents, detectReportRedFlags } from "./companies";
+import { generateDailyWire, MAX_WIRE_ITEMS } from "./infoWarfare";
 import { toBaseCents } from "./currency";
 import { buildLossAutopsy, getPortfolioSummary } from "./portfolio";
 import { nextInt, nextNormal, nextUniform } from "./rng";
@@ -344,6 +345,7 @@ export function stepTradingDay(state: SimulationState): DayStepResult {
               cause: "BANKRUPTCY",
               lossCents,
               costBasisOfSoldCents: held.totalInvestedCents,
+              wireItems: state.wireItems,
             })
           );
           nextTxSeq += 1;
@@ -432,6 +434,37 @@ export function stepTradingDay(state: SimulationState): DayStepResult {
     };
   }
 
+  // 4. Generate daily in-game internet wire items & apply Paid PR / rumor / leak impulses
+  const wireRes = generateDailyWire({
+    day: nextDay,
+    macroPhase,
+    macroChangedTo,
+    interestRateBps,
+    companies: nextCompanies,
+    companyOrder: state.companyOrder,
+    earningsPublishedTickers,
+    bankruptTickers,
+    dividendsPaidCents,
+    nextWireSeq: state.nextWireSeq,
+    rngState: rng,
+  });
+  rng = wireRes.rngState;
+
+  for (const [ticker, imp] of Object.entries(wireRes.impactsByTicker)) {
+    const target = nextCompanies[ticker];
+    if (!target || target.status !== "ACTIVE") continue;
+    nextCompanies[ticker] = {
+      ...target,
+      sentimentScore: Number(clamp(target.sentimentScore + imp.sentimentDelta, -1, 1).toFixed(4)),
+      hypeScore: Number(clamp(target.hypeScore + imp.hypeDelta, 0, 1).toFixed(4)),
+    };
+  }
+
+  const nextWireItems =
+    wireRes.newItems.length > 0
+      ? [...wireRes.newItems, ...state.wireItems].slice(0, MAX_WIRE_ITEMS)
+      : state.wireItems;
+
   const intermediateState: SimulationState = {
     ...state,
     rngState: rng,
@@ -440,7 +473,9 @@ export function stepTradingDay(state: SimulationState): DayStepResult {
     macroDaysRemaining,
     interestRateBps,
     companies: nextCompanies,
+    wireItems: nextWireItems,
     nextTxSeq,
+    nextWireSeq: wireRes.nextWireSeq,
     portfolio: {
       ...state.portfolio,
       cashCents: nextCashCents,
@@ -471,5 +506,6 @@ export function stepTradingDay(state: SimulationState): DayStepResult {
     bankruptTickers,
     dividendsPaidCents,
     macroChangedTo,
+    newWireItems: wireRes.newItems,
   };
 }

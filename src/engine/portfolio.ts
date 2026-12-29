@@ -1,5 +1,6 @@
 import { calcReturnPct } from "./currency";
 import type {
+  AutopsyWireClue,
   CompanyState,
   FundamentalRedFlag,
   LossAutopsyHint,
@@ -9,6 +10,8 @@ import type {
   SimulationState,
   TradeResult,
   Transaction,
+  WireItem,
+  WireTruth,
 } from "./types";
 
 const RED_FLAG_PHRASES: Record<FundamentalRedFlag, string> = {
@@ -21,6 +24,43 @@ const RED_FLAG_PHRASES: Record<FundamentalRedFlag, string> = {
   HYPE_DISCONNECT: "heavy social hype masking weak fundamentals",
 };
 
+const WIRE_TRUTH_TAKEAWAY: Record<Exclude<WireTruth, "FACTUAL">, string> = {
+  PAID_PR:
+    "Undisclosed Paid PR campaign — designed to pump short-term hype while masking weak balance-sheet fundamentals.",
+  FAKE_RUMOR:
+    "Unverified rumor — no official filing backed this claim; reacting to crowd chatter without checking filings is costly.",
+  REAL_LEAK:
+    "Credible early warning signal — real operational stress was surfacing on forums/news before official numbers caught up.",
+  DELAYED_DISCLOSURE:
+    "Buried regulatory disclosure — quiet after-hours filings often reveal liquidity or leadership trouble early.",
+};
+
+export function extractInfoWarfareClues(
+  wireItems: WireItem[] | undefined,
+  ticker: string,
+  entryDay: number,
+  exitDay: number
+): AutopsyWireClue[] {
+  if (!wireItems || wireItems.length === 0) return [];
+  const windowStart = Math.max(1, entryDay - 10);
+  const relevant = wireItems.filter(
+    (item) =>
+      item.ticker === ticker &&
+      item.truth !== "FACTUAL" &&
+      item.day >= windowStart &&
+      item.day <= exitDay
+  );
+
+  return relevant.slice(0, 3).map((item) => ({
+    day: item.day,
+    sourceName: item.sourceName,
+    channel: item.channel,
+    truth: item.truth,
+    headline: item.headline,
+    takeaway: WIRE_TRUTH_TAKEAWAY[item.truth as Exclude<WireTruth, "FACTUAL">],
+  }));
+}
+
 export function buildLossAutopsy(params: {
   id: string;
   day: number;
@@ -29,8 +69,9 @@ export function buildLossAutopsy(params: {
   cause: "REALIZED_LOSS" | "BANKRUPTCY";
   lossCents: number;
   costBasisOfSoldCents: number;
+  wireItems?: WireItem[];
 }): LossAutopsyHint {
-  const { id, day, company, position, cause, lossCents, costBasisOfSoldCents } = params;
+  const { id, day, company, position, cause, lossCents, costBasisOfSoldCents, wireItems } = params;
   const latestReport = company.quarterlyReports[company.quarterlyReports.length - 1];
   const exitRedFlags: FundamentalRedFlag[] = latestReport ? [...latestReport.redFlags] : [];
   const combinedFlags = Array.from(new Set([...position.entryRedFlags, ...exitRedFlags]));
@@ -42,21 +83,28 @@ export function buildLossAutopsy(params: {
       ? Number((company.priceCents / company.intrinsicValueCents).toFixed(2))
       : null;
 
+  const infoWarfareClues = extractInfoWarfareClues(wireItems, company.ticker, position.entryDay, day);
+  const hadPaidPr = infoWarfareClues.some((c) => c.truth === "PAID_PR");
+
   let summary: string;
   if (cause === "BANKRUPTCY") {
     const clues =
       combinedFlags.length > 0
         ? combinedFlags.slice(0, 3).map((f) => RED_FLAG_PHRASES[f]).join(", ")
         : "deteriorating balance-sheet solvency";
-    summary = `${company.name} (${company.ticker}) collapsed into bankruptcy. Warning signs visible in filings included ${clues}.`;
+    summary = `${company.name} (${company.ticker}) collapsed into bankruptcy. Warning signs visible in filings included ${clues}.${
+      hadPaidPr ? " Promotional social hype also masked the underlying distress." : ""
+    }`;
   } else if (combinedFlags.length > 0) {
     const clues = combinedFlags
       .slice(0, 3)
       .map((f) => RED_FLAG_PHRASES[f])
       .join(", ");
-    summary = `Realized a ${Math.abs(lossPct).toFixed(1)}% loss on ${company.ticker} after ${holdDays} trading day${holdDays === 1 ? "" : "s"}. Key fundamental clues: ${clues}.`;
+    summary = `Realized a ${Math.abs(lossPct).toFixed(1)}% loss on ${company.ticker} after ${holdDays} trading day${holdDays === 1 ? "" : "s"}. Key fundamental clues: ${clues}.${
+      hadPaidPr ? " Watch out for Paid PR hype contradicting quarterly filings." : ""
+    }`;
   } else if (holdDays < 20) {
-    summary = `Sold ${company.ticker} at a ${Math.abs(lossPct).toFixed(1)}% loss after only ${holdDays} trading days. No major balance-sheet red flags were active—short-term market volatility often shakes out impatient exits.`;
+    summary = `Sold ${company.ticker} at a ${Math.abs(lossPct).toFixed(1)}% loss after only ${holdDays} trading days. No major balance-sheet red flags were active—short-term market volatility or rumors often shake out impatient exits.`;
   } else {
     summary = `Exited ${company.ticker} at a ${Math.abs(lossPct).toFixed(1)}% loss after ${holdDays} trading days during sector/macro pressure.`;
   }
@@ -75,6 +123,7 @@ export function buildLossAutopsy(params: {
     exitRedFlags,
     priceToIntrinsicAtExit,
     summary,
+    infoWarfareClues,
   };
 }
 
@@ -154,7 +203,9 @@ export function buyShares(
   const latestReport = company.quarterlyReports[company.quarterlyReports.length - 1];
   const currentFlags: FundamentalRedFlag[] = latestReport ? [...latestReport.redFlags] : [];
 
-  const existing = Object.hasOwn(state.portfolio.positions, ticker) ? state.portfolio.positions[ticker] : undefined;
+  const existing = Object.hasOwn(state.portfolio.positions, ticker)
+    ? state.portfolio.positions[ticker]
+    : undefined;
   const newShares = (existing?.shares ?? 0) + shares;
   const newTotalInvested = (existing?.totalInvestedCents ?? 0) + totalCostCents;
   const newAvgCost = Math.round(newTotalInvested / newShares);
@@ -215,7 +266,9 @@ export function sellShares(
     return { ok: false, error: `${ticker} is bankrupt and cannot be sold.`, state };
   }
 
-  const existing = Object.hasOwn(state.portfolio.positions, ticker) ? state.portfolio.positions[ticker] : undefined;
+  const existing = Object.hasOwn(state.portfolio.positions, ticker)
+    ? state.portfolio.positions[ticker]
+    : undefined;
   if (!existing || existing.shares < shares) {
     return { ok: false, error: `Not enough ${ticker} shares held to sell ${shares}.`, state };
   }
@@ -265,6 +318,7 @@ export function sellShares(
       cause: "REALIZED_LOSS",
       lossCents: realizedPnlCents,
       costBasisOfSoldCents: costOfSoldCents,
+      wireItems: state.wireItems,
     });
     nextAutopsies = [...state.portfolio.lossAutopsies, autopsy];
   }
