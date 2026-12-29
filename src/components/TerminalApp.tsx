@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Activity,
   Briefcase,
   Clock,
   Compass,
@@ -32,6 +31,15 @@ import {
 } from "@/engine";
 import type { GameMode } from "@/engine/academy";
 import type { AfkBriefing, ClockSpeed, MacroPhase, SectorId, SimulationState } from "@/engine/types";
+import {
+  loadSessionFromDevice,
+  parseAndValidateSession,
+  SAVE_SCHEMA_VERSION,
+  saveSessionToDevice,
+  serializeSession,
+  type SavedSessionPayload,
+} from "@/lib/persistence";
+import { BrandMark } from "./BrandMark";
 import { PortfolioView } from "./PortfolioView";
 import { PriceChart } from "./PriceChart";
 import { QuarterlyFilings } from "./QuarterlyFilings";
@@ -104,7 +112,73 @@ export function TerminalApp() {
   const [isFirstLaunch, setIsFirstLaunch] = useState<boolean>(true);
   const [hasInspectedFilings, setHasInspectedFilings] = useState<boolean>(false);
   const [afkBriefing, setAfkBriefing] = useState<AfkBriefing | null>(null);
+  const [lastSavedAtMs, setLastSavedAtMs] = useState<number | null>(null);
+  const hasHydratedRef = useRef<boolean>(false);
 
+  const buildSavePayload = useCallback(
+    (overrideSim?: SimulationState): SavedSessionPayload => {
+      const targetSim = overrideSim ?? simRef.current;
+      return {
+        version: SAVE_SCHEMA_VERSION,
+        savedAtMs: Date.now(),
+        gameMode,
+        paceMultiplier,
+        hasInspectedFilings,
+        selectedTicker,
+        sim: targetSim,
+      };
+    },
+    [gameMode, paceMultiplier, hasInspectedFilings, selectedTicker]
+  );
+
+  // Hydrate saved local-first session on mount (IndexedDB -> localStorage fallback)
+  useEffect(() => {
+    let cancelled = false;
+    loadSessionFromDevice().then((loaded) => {
+      if (cancelled) return;
+      hasHydratedRef.current = true;
+      if (!loaded) return;
+
+      let hydratedSim = loaded.sim;
+      let loadedBriefing: AfkBriefing | null = null;
+      if (hydratedSim.clock.mode === "AFK_LIVING") {
+        const res = applyAfkCatchUp(hydratedSim, Date.now());
+        hydratedSim = res.state;
+        if (res.briefing.daysSimulated > 0) {
+          loadedBriefing = res.briefing;
+        }
+      }
+
+      simRef.current = hydratedSim;
+      setSim(hydratedSim);
+      setGameMode(loaded.gameMode);
+      setPaceMultiplier(loaded.paceMultiplier);
+      setHasInspectedFilings(loaded.hasInspectedFilings);
+      setSelectedTicker(loaded.selectedTicker);
+      setLastSavedAtMs(loaded.savedAtMs);
+      setIsFirstLaunch(false);
+      setOnboardingPhase("DONE");
+      if (loadedBriefing) {
+        setSpeed(0);
+        setAfkBriefing(loadedBriefing);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Auto-save active session to IndexedDB (debounced 300ms)
+  useEffect(() => {
+    if (!hasHydratedRef.current || isFirstLaunch) return;
+    const timer = window.setTimeout(() => {
+      const payload = buildSavePayload(simRef.current);
+      saveSessionToDevice(payload).then((ok) => {
+        if (ok) setLastSavedAtMs(payload.savedAtMs);
+      });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [sim, gameMode, paceMultiplier, hasInspectedFilings, selectedTicker, isFirstLaunch, buildSavePayload]);
 
   const advanceOneDay = useCallback(() => {
     const prev = simRef.current;
@@ -134,6 +208,9 @@ export function TerminalApp() {
         };
         simRef.current = stamped;
         setSim(stamped);
+        if (hasHydratedRef.current && !isFirstLaunch) {
+          void saveSessionToDevice(buildSavePayload(stamped));
+        }
       } else if (document.visibilityState === "visible") {
         const curr = simRef.current;
         if (curr.clock.mode === "AFK_LIVING" && onboardingPhase === "DONE" && afkBriefing === null) {
@@ -149,7 +226,7 @@ export function TerminalApp() {
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => document.removeEventListener("visibilitychange", onVisibilityChange);
-  }, [onboardingPhase, afkBriefing]);
+  }, [onboardingPhase, afkBriefing, isFirstLaunch, buildSavePayload]);
 
   const summary = useMemo(() => getPortfolioSummary(sim), [sim]);
   const academyProgress = useMemo(
@@ -157,28 +234,70 @@ export function TerminalApp() {
     [sim, hasInspectedFilings]
   );
 
-  const handleLaunchSession = useCallback((config: SessionLaunchConfig) => {
-    const nextSim = createInitialSimulation({
-      seed: isFirstLaunch ? 20261229 : ((Date.now() & 0x7fffffff) || 20261229),
-      startingCashCents: config.startingCashCents,
-      clock: {
-        mode: config.clockMode,
-        maxOfflineDaysCap: config.maxOfflineDaysCap,
-      },
-      nowTimestampMs: Date.now(),
-    });
-    simRef.current = nextSim;
-    setSim(nextSim);
-    setGameMode(config.mode);
-    setPaceMultiplier(config.paceMultiplier);
-    setSelectedTicker("VLTG");
-    setDeskTab("trade");
+  const handleLaunchSession = useCallback(
+    (config: SessionLaunchConfig) => {
+      const nextSim = createInitialSimulation({
+        seed: isFirstLaunch ? 20261229 : ((Date.now() & 0x7fffffff) || 20261229),
+        startingCashCents: config.startingCashCents,
+        clock: {
+          mode: config.clockMode,
+          maxOfflineDaysCap: config.maxOfflineDaysCap,
+        },
+        nowTimestampMs: Date.now(),
+      });
+      hasHydratedRef.current = true;
+      simRef.current = nextSim;
+      setSim(nextSim);
+      setGameMode(config.mode);
+      setPaceMultiplier(config.paceMultiplier);
+      setSelectedTicker("VLTG");
+      setDeskTab("trade");
+      setSpeed(0);
+      setHasInspectedFilings(false);
+      setAfkBriefing(null);
+      setIsFirstLaunch(false);
+      setOnboardingPhase(config.startCrashCourse ? "CRASH_COURSE" : "DONE");
+    },
+    [isFirstLaunch]
+  );
+
+  const handleExportSave = useCallback(() => {
+    const payload = buildSavePayload(simRef.current);
+    const json = serializeSession(payload);
+    const blob = new Blob([json], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const calInfo = getCalendarDate(simRef.current.currentDay);
+    a.href = url;
+    a.download = `foliopulse-save-y${calInfo.year}q${calInfo.quarter}d${calInfo.dayOfQuarter}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }, [buildSavePayload]);
+
+  const handleImportSave = useCallback((rawJson: string): string | null => {
+    const res = parseAndValidateSession(rawJson);
+    if (!res.ok) {
+      return res.error;
+    }
+    const loaded = res.data;
+    hasHydratedRef.current = true;
+    simRef.current = loaded.sim;
+    setSim(loaded.sim);
+    setGameMode(loaded.gameMode);
+    setPaceMultiplier(loaded.paceMultiplier);
+    setHasInspectedFilings(loaded.hasInspectedFilings);
+    setSelectedTicker(loaded.selectedTicker);
     setSpeed(0);
-    setHasInspectedFilings(false);
     setAfkBriefing(null);
     setIsFirstLaunch(false);
-    setOnboardingPhase(config.startCrashCourse ? "CRASH_COURSE" : "DONE");
-  }, [isFirstLaunch]);
+    setOnboardingPhase("DONE");
+    void saveSessionToDevice({ ...loaded, savedAtMs: Date.now() }).then((ok) => {
+      if (ok) setLastSavedAtMs(Date.now());
+    });
+    return null;
+  }, []);
 
   const handleSimulateAfk = useCallback(() => {
     const curr = simRef.current;
@@ -290,12 +409,10 @@ export function TerminalApp() {
                 setSpeed(0);
                 setOnboardingPhase("MODE_SELECT");
               }}
-              title="Switch mode or open session settings"
+              title="Switch mode, manage saves, or open session settings"
               className="flex shrink-0 items-center gap-2 text-left"
             >
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-accent/15 text-accent">
-                <Activity className="h-4 w-4" strokeWidth={2.2} />
-              </span>
+              <BrandMark className="h-7 w-7 shrink-0" />
               <span className="whitespace-nowrap text-sm font-semibold tracking-tight text-white sm:text-base">
                 FolioPulse
               </span>
@@ -306,7 +423,7 @@ export function TerminalApp() {
                 setSpeed(0);
                 setOnboardingPhase("MODE_SELECT");
               }}
-              title="Switch mode or start a new session"
+              title="Switch mode, manage saves, or start a new session"
               className="hidden items-center gap-1.5 border-l border-white/[0.08] pl-3 text-xs text-[#9AA5B4] transition-colors hover:text-white md:inline-flex"
             >
               {gameMode === "ACADEMY" ? (
@@ -798,7 +915,7 @@ export function TerminalApp() {
         </div>
       </nav>
 
-      {/* Phase 4 Modals & Guided Overlays */}
+      {/* Phase 4 & 5 Modals & Guided Overlays */}
       {onboardingPhase === "MODE_SELECT" && (
         <OnboardingModal
           isFirstLaunch={isFirstLaunch}
@@ -806,7 +923,10 @@ export function TerminalApp() {
           initialClockMode={sim.clock.mode}
           initialMaxOfflineDaysCap={sim.clock.maxOfflineDaysCap}
           initialPaceMultiplier={paceMultiplier}
+          lastSavedAtMs={lastSavedAtMs}
           onStart={handleLaunchSession}
+          onExportSave={handleExportSave}
+          onImportSave={handleImportSave}
           onClose={isFirstLaunch ? undefined : () => setOnboardingPhase("DONE")}
         />
       )}

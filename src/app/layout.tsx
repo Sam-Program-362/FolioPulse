@@ -18,6 +18,20 @@ export const metadata: Metadata = {
   title: "FolioPulse — Fundamental Stock Market Simulator",
   description:
     "Research fictional companies, decode Paid PR vs. real quarterly reports, and build long-term investing discipline.",
+  manifest: "/manifest.webmanifest",
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "any" },
+      { url: "/icon-192.png", type: "image/png", sizes: "192x192" },
+      { url: "/icon-512.png", type: "image/png", sizes: "512x512" },
+    ],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "FolioPulse",
+  },
 };
 
 export const viewport: Viewport = {

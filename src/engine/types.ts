@@ -148,6 +148,8 @@ export interface Position {
   /** Red flags present on the company when the player opened/added to this position */
   entryRedFlags: FundamentalRedFlag[];
   entryDay: number;
+  /** Archived non-factual wire clues encountered during this hold so 200+ day holds preserve early clues */
+  encounteredWireClues?: AutopsyWireClue[];
 }
 
 export type TransactionType = "BUY" | "SELL" | "DIVIDEND" | "BANKRUPTCY_WIPEOUT";
