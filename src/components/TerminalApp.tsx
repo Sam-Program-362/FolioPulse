@@ -29,6 +29,7 @@ import {
   stepTradingDay,
 } from "@/engine";
 import type { GameMode } from "@/engine/academy";
+import type { CurrencyCode } from "@/engine/currency";
 import type {
   AfkBriefing,
   ClockMode,
@@ -128,6 +129,7 @@ export function TerminalApp() {
   const [gameMode, setGameMode] = useState<GameMode>("ACADEMY");
   const [pendingModeSelect, setPendingModeSelect] = useState<GameMode>("ACADEMY");
   const [paceMultiplier, setPaceMultiplier] = useState<0.5 | 1 | 2>(1);
+  const [currency, setCurrency] = useState<CurrencyCode>("USD");
   const [onboardingPhase, setOnboardingPhase] = useState<
     "MODE_SELECT" | "CRASH_COURSE" | "DESK_TOUR" | "DONE"
   >("MODE_SELECT");
@@ -148,10 +150,11 @@ export function TerminalApp() {
         paceMultiplier,
         hasInspectedFilings,
         selectedTicker,
+        currency,
         sim: targetSim,
       };
     },
-    [gameMode, paceMultiplier, hasInspectedFilings, selectedTicker]
+    [gameMode, paceMultiplier, hasInspectedFilings, selectedTicker, currency]
   );
 
   // Hydrate saved local-first session on mount (IndexedDB -> localStorage fallback)
@@ -179,6 +182,7 @@ export function TerminalApp() {
       setPaceMultiplier(loaded.paceMultiplier);
       setHasInspectedFilings(loaded.hasInspectedFilings);
       setSelectedTicker(loaded.selectedTicker);
+      setCurrency(loaded.currency ?? "USD");
       setLastSavedAtMs(loaded.savedAtMs);
       setIsFirstLaunch(false);
       setOnboardingPhase("DONE");
@@ -202,7 +206,7 @@ export function TerminalApp() {
       });
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [sim, gameMode, paceMultiplier, hasInspectedFilings, selectedTicker, isFirstLaunch, buildSavePayload]);
+  }, [sim, gameMode, paceMultiplier, hasInspectedFilings, selectedTicker, currency, isFirstLaunch, buildSavePayload]);
 
   // Mobile system back-gesture handler: keep back navigation inside the app when leaving Desk
   useEffect(() => {
@@ -270,8 +274,8 @@ export function TerminalApp() {
 
   const summary = useMemo(() => getPortfolioSummary(sim), [sim]);
   const academyProgress = useMemo(
-    () => evaluateAcademyProgress(sim, { hasInspectedFilings }),
-    [sim, hasInspectedFilings]
+    () => evaluateAcademyProgress(sim, { hasInspectedFilings, currency }),
+    [sim, hasInspectedFilings, currency]
   );
 
   const handleLaunchSession = useCallback(
@@ -291,6 +295,7 @@ export function TerminalApp() {
       setGameMode(config.mode);
       setPendingModeSelect(config.mode);
       setPaceMultiplier(config.paceMultiplier);
+      setCurrency(config.currency);
       setSelectedTicker("VLTG");
       setDeskTab("trade");
       setSpeed(0);
@@ -331,6 +336,10 @@ export function TerminalApp() {
     setPaceMultiplier(pace);
   }, []);
 
+  const handleUpdateCurrency = useCallback((nextCurrency: CurrencyCode) => {
+    setCurrency(nextCurrency);
+  }, []);
+
   const handleSwitchMode = useCallback((targetMode: GameMode) => {
     setSpeed(0);
     setSettingsOpen(false);
@@ -350,6 +359,7 @@ export function TerminalApp() {
     setGameMode("ACADEMY");
     setPendingModeSelect("ACADEMY");
     setPaceMultiplier(1);
+    setCurrency("USD");
     setSelectedTicker("VLTG");
     setMobileTab("portfolio");
     setDeskTab("trade");
@@ -397,6 +407,7 @@ export function TerminalApp() {
     setPaceMultiplier(loaded.paceMultiplier);
     setHasInspectedFilings(loaded.hasInspectedFilings);
     setSelectedTicker(loaded.selectedTicker);
+    setCurrency(loaded.currency ?? "USD");
     setSpeed(0);
     setAfkBriefing(null);
     setSettingsOpen(false);
@@ -697,20 +708,20 @@ export function TerminalApp() {
               </span>
             </div>
             <div className="mt-1 font-mono text-3xl font-semibold tracking-tight text-white tabular-nums">
-              {formatBaseMoney(summary.totalNetWorthCents)}
+              {formatBaseMoney(summary.totalNetWorthCents, false, currency)}
             </div>
 
             <div className="mt-3.5 grid grid-cols-2 gap-4 border-t border-white/[0.06] pt-3 text-xs">
               <div>
                 <div className="text-[#8B95A5]">Cash Reserve</div>
                 <div className="mt-0.5 font-mono text-sm text-[#EDF2F7] tabular-nums">
-                  {formatBaseMoney(summary.cashCents)}
+                  {formatBaseMoney(summary.cashCents, false, currency)}
                 </div>
               </div>
               <div>
                 <div className="text-[#8B95A5]">Invested Equity</div>
                 <div className="mt-0.5 font-mono text-sm text-[#EDF2F7] tabular-nums">
-                  {formatBaseMoney(summary.investedValueCents)}
+                  {formatBaseMoney(summary.investedValueCents, false, currency)}
                 </div>
               </div>
             </div>
@@ -723,6 +734,7 @@ export function TerminalApp() {
                 sim={sim}
                 summary={summary}
                 onSelectTicker={selectCompany}
+                currency={currency}
               />
             </div>
           )}
@@ -810,7 +822,7 @@ export function TerminalApp() {
                     </div>
                     <div className="shrink-0 text-right font-mono tabular-nums">
                       <div className="text-sm text-white">
-                        {formatBaseMoney(co.priceCents)}
+                        {formatBaseMoney(co.priceCents, false, currency)}
                       </div>
                       <div
                         className={`text-[11px] ${
@@ -876,7 +888,7 @@ export function TerminalApp() {
 
               <div className="shrink-0 text-right font-mono tabular-nums">
                 <div className="text-xl font-semibold text-white sm:text-2xl">
-                  {formatBaseMoney(activeCompany.priceCents)}
+                  {formatBaseMoney(activeCompany.priceCents, false, currency)}
                 </div>
                 <div
                   className={`mt-0.5 inline-flex items-center gap-1 text-xs ${
@@ -917,6 +929,7 @@ export function TerminalApp() {
               ticker={activeCompany.ticker}
               priceHistory={activeCompany.priceHistory}
               isBankrupt={activeCompany.status === "BANKRUPT"}
+              currency={currency}
             />
           </div>
 
@@ -954,7 +967,7 @@ export function TerminalApp() {
                 <div className="text-[11px] uppercase tracking-wider text-[#8B95A5]">Div / Sh</div>
                 <div className="mt-0.5 font-mono text-sm font-medium text-white tabular-nums">
                   {latestReport.dividendPerShareCents > 0
-                    ? formatBaseMoney(latestReport.dividendPerShareCents)
+                    ? formatBaseMoney(latestReport.dividendPerShareCents, false, currency)
                     : "None"}
                 </div>
               </div>
@@ -1013,14 +1026,16 @@ export function TerminalApp() {
                 cashCents={sim.portfolio.cashCents}
                 onBuy={handleBuy}
                 onSell={handleSell}
+                currency={currency}
               />
             )}
-            {deskTab === "filings" && <QuarterlyFilings company={activeCompany} />}
+            {deskTab === "filings" && <QuarterlyFilings company={activeCompany} currency={currency} />}
             {deskTab === "portfolio" && (
               <PortfolioView
                 sim={sim}
                 summary={summary}
                 onSelectTicker={selectCompany}
+                currency={currency}
               />
             )}
           </div>
@@ -1082,6 +1097,7 @@ export function TerminalApp() {
           initialClockMode={sim.clock.mode}
           initialMaxOfflineDaysCap={sim.clock.maxOfflineDaysCap}
           initialPaceMultiplier={paceMultiplier}
+          initialCurrency={currency}
           onStart={handleLaunchSession}
           onImportSave={handleImportSave}
           onClose={isFirstLaunch ? undefined : () => setOnboardingPhase("DONE")}
@@ -1094,9 +1110,11 @@ export function TerminalApp() {
           clockMode={sim.clock.mode}
           maxOfflineDaysCap={sim.clock.maxOfflineDaysCap}
           paceMultiplier={paceMultiplier}
+          currency={currency}
           lastSavedAtMs={lastSavedAtMs}
           onUpdateClock={handleUpdateClock}
           onUpdatePace={handleUpdatePace}
+          onUpdateCurrency={handleUpdateCurrency}
           onSwitchMode={handleSwitchMode}
           onExportSave={handleExportSave}
           onImportSave={handleImportSave}
@@ -1115,7 +1133,7 @@ export function TerminalApp() {
         <DeskTourModal onFinish={() => setOnboardingPhase("DONE")} />
       )}
       {afkBriefing && (
-        <AfkBriefingModal briefing={afkBriefing} onDismiss={() => setAfkBriefing(null)} />
+        <AfkBriefingModal briefing={afkBriefing} onDismiss={() => setAfkBriefing(null)} currency={currency} />
       )}
     </div>
   );

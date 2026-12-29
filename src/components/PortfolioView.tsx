@@ -2,16 +2,17 @@
 
 import { AlertTriangle, ArrowUpRight } from "lucide-react";
 import { SECTOR_LABELS } from "@/engine/companies";
-import { calcReturnPct, formatBaseMoney } from "@/engine/currency";
+import { calcReturnPct, formatBaseMoney, type CurrencyCode } from "@/engine/currency";
 import type { PortfolioSummary, SectorId, SimulationState } from "@/engine/types";
 
 interface PortfolioViewProps {
   sim: SimulationState;
   summary: PortfolioSummary;
   onSelectTicker: (ticker: string) => void;
+  currency?: CurrencyCode;
 }
 
-export function PortfolioView({ sim, summary, onSelectTicker }: PortfolioViewProps) {
+export function PortfolioView({ sim, summary, onSelectTicker, currency = "USD" }: PortfolioViewProps) {
   const positions = Object.values(sim.portfolio.positions);
   const recentTxs = [...sim.portfolio.transactions].reverse().slice(0, 12);
   const autopsies = [...sim.portfolio.lossAutopsies].reverse().slice(0, 6);
@@ -26,7 +27,7 @@ export function PortfolioView({ sim, summary, onSelectTicker }: PortfolioViewPro
             Open Positions ({positions.length})
           </h3>
           <span className="font-mono text-xs text-[#8B95A5] tabular-nums">
-            Dividends: {formatBaseMoney(summary.totalDividendsCents)}
+            Dividends: {formatBaseMoney(summary.totalDividendsCents, false, currency)}
           </span>
         </div>
 
@@ -59,15 +60,15 @@ export function PortfolioView({ sim, summary, onSelectTicker }: PortfolioViewPro
                       <ArrowUpRight className="h-3 w-3 text-[#8B95A5]" />
                     </div>
                     <div className="mt-0.5 text-xs text-[#9AA5B4]">
-                      Avg {formatBaseMoney(pos.avgCostBasisCents)} · Now{" "}
-                      {formatBaseMoney(co.priceCents)}
+                      Avg {formatBaseMoney(pos.avgCostBasisCents, false, currency)} · Now{" "}
+                      {formatBaseMoney(co.priceCents, false, currency)}
                     </div>
                   </div>
                   <div className="text-right font-mono tabular-nums">
-                    <div className="text-sm text-white">{formatBaseMoney(mv)}</div>
+                    <div className="text-sm text-white">{formatBaseMoney(mv, false, currency)}</div>
                     <div className={`text-xs ${pnl >= 0 ? "text-gain" : "text-loss"}`}>
                       {pnl >= 0 ? "+" : ""}
-                      {formatBaseMoney(pnl)} ({pct >= 0 ? "+" : ""}
+                      {formatBaseMoney(pnl, false, currency)} ({pct >= 0 ? "+" : ""}
                       {pct.toFixed(1)}%)
                     </div>
                   </div>
@@ -110,7 +111,7 @@ export function PortfolioView({ sim, summary, onSelectTicker }: PortfolioViewPro
                     {a.ticker} · {a.cause === "BANKRUPTCY" ? "Bankruptcy" : "Realized Loss"}
                   </span>
                   <span className="font-mono text-loss tabular-nums">
-                    {formatBaseMoney(a.lossCents)} ({a.lossPct.toFixed(1)}%)
+                    {formatBaseMoney(a.lossCents, false, currency)} ({a.lossPct.toFixed(1)}%)
                   </span>
                 </div>
                 <p className="mt-1.5 text-xs leading-relaxed text-[#C2CBD8]">{a.summary}</p>
@@ -164,7 +165,7 @@ export function PortfolioView({ sim, summary, onSelectTicker }: PortfolioViewPro
                   <span className="text-white">{tx.ticker}</span>
                   <span className="text-[#8B95A5]">×{tx.shares}</span>
                 </div>
-                <span className="text-[#EDF2F7]">{formatBaseMoney(tx.totalCents)}</span>
+                <span className="text-[#EDF2F7]">{formatBaseMoney(tx.totalCents, false, currency)}</span>
               </div>
             ))}
           </div>

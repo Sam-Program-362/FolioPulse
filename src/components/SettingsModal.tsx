@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import type { GameMode } from "@/engine/academy";
+import { CURRENCY_CONFIGS, SUPPORTED_CURRENCIES, type CurrencyCode } from "@/engine/currency";
 import type { ClockMode } from "@/engine/types";
 import { BrandMark } from "./BrandMark";
 
@@ -26,9 +27,11 @@ interface SettingsModalProps {
   clockMode: ClockMode;
   maxOfflineDaysCap: number | null;
   paceMultiplier: 0.5 | 1 | 2;
+  currency: CurrencyCode;
   lastSavedAtMs: number | null;
   onUpdateClock: (clockMode: ClockMode, maxOfflineDaysCap: number | null) => void;
   onUpdatePace: (pace: 0.5 | 1 | 2) => void;
+  onUpdateCurrency: (currency: CurrencyCode) => void;
   onSwitchMode: (targetMode: GameMode) => void;
   onExportSave: () => void;
   onImportSave: (rawJson: string) => string | null;
@@ -56,9 +59,11 @@ export function SettingsModal({
   clockMode,
   maxOfflineDaysCap,
   paceMultiplier,
+  currency,
   lastSavedAtMs,
   onUpdateClock,
   onUpdatePace,
+  onUpdateCurrency,
   onSwitchMode,
   onExportSave,
   onImportSave,
@@ -279,18 +284,50 @@ export function SettingsModal({
           </div>
         </div>
 
-        {/* 3. Display Currency (Phase 6 Foundation) */}
-        <div className="mt-4 space-y-2 border-t border-white/[0.08] pt-4">
-          <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-[#8B95A5]">
-            <Coins className="h-3.5 w-3.5 text-accent" />
-            Display Currency
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-white/[0.07] bg-surface/50 px-3 py-2.5 text-xs">
-            <span className="font-mono font-medium text-white">USD ($) — US Dollar</span>
-            <span className="text-[11px] text-[#8B95A5]">
-              INR, EUR, GBP &amp; JPY selector arriving in Phase 6
+        {/* 3. Display Currency (Realistic FX Scaling) */}
+        <div className="mt-4 space-y-2.5 border-t border-white/[0.08] pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-[#8B95A5]">
+              <Coins className="h-3.5 w-3.5 text-accent" />
+              Display Currency
+            </div>
+            <span className="font-mono text-[11px] text-[#8B95A5]">
+              {currency === "USD"
+                ? "Base 1.00 USD"
+                : `1 USD = ${CURRENCY_CONFIGS[currency].symbol}${CURRENCY_CONFIGS[currency].ratePerUsd}`}
             </span>
           </div>
+          <div
+            className="grid grid-cols-5 gap-1.5"
+            role="radiogroup"
+            aria-label="Display currency"
+          >
+            {SUPPORTED_CURRENCIES.map((code) => {
+              const cfg = CURRENCY_CONFIGS[code];
+              const active = currency === code;
+              return (
+                <button
+                  key={code}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => onUpdateCurrency(code)}
+                  className={`flex flex-col items-center justify-center rounded-md border px-2 py-2 font-mono text-xs transition-colors ${
+                    active
+                      ? "border-accent bg-accent/15 font-semibold text-accent"
+                      : "border-white/[0.08] bg-surface/60 text-[#9AA5B4] hover:border-white/20 hover:text-white"
+                  }`}
+                >
+                  <span className="text-sm">{cfg.symbol}</span>
+                  <span className="mt-0.5 text-[10px]">{cfg.code}</span>
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-[11px] text-[#8B95A5]">
+            Applies realistic FX scaling ({CURRENCY_CONFIGS[currency].name}) across all prices,
+            filings, and portfolio totals without altering simulation math.
+          </p>
         </div>
 
         {/* 4. Local Save Data (Export / Import / Clear) */}

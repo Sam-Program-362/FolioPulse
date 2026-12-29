@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { AlertCircle } from "lucide-react";
-import { calcReturnPct, formatBaseMoney } from "@/engine/currency";
+import { calcReturnPct, formatBaseMoney, type CurrencyCode } from "@/engine/currency";
 import type { CompanyState, Position } from "@/engine/types";
 
 interface TradePanelProps {
@@ -11,6 +11,7 @@ interface TradePanelProps {
   cashCents: number;
   onBuy: (ticker: string, shares: number) => string | null;
   onSell: (ticker: string, shares: number) => string | null;
+  currency?: CurrencyCode;
 }
 
 const WHOLE_NUMBER_RE = /^\d+$/;
@@ -21,6 +22,7 @@ export function TradePanel({
   cashCents,
   onBuy,
   onSell,
+  currency = "USD",
 }: TradePanelProps) {
   const [side, setSide] = useState<"BUY" | "SELL">("BUY");
   const [qtyInput, setQtyInput] = useState<string>("5");
@@ -63,7 +65,7 @@ export function TradePanel({
         kind: "ok",
         text: `${side === "BUY" ? "Bought" : "Sold"} ${validQty} share${
           validQty === 1 ? "" : "s"
-        } of ${company.ticker} at ${formatBaseMoney(company.priceCents)}.`,
+        } of ${company.ticker} at ${formatBaseMoney(company.priceCents, false, currency)}.`,
       });
     }
   };
@@ -79,16 +81,16 @@ export function TradePanel({
               {position.shares}
             </div>
             <div className="mt-0.5 font-mono text-[11px] text-[#8B95A5] tabular-nums">
-              Avg {formatBaseMoney(position.avgCostBasisCents)}
+              Avg {formatBaseMoney(position.avgCostBasisCents, false, currency)}
             </div>
           </div>
           <div className="px-3">
             <div className="text-[11px] uppercase tracking-wider text-[#8B95A5]">Market Value</div>
             <div className="mt-1 font-mono text-base font-semibold text-white tabular-nums">
-              {formatBaseMoney(marketValueCents)}
+              {formatBaseMoney(marketValueCents, false, currency)}
             </div>
             <div className="mt-0.5 font-mono text-[11px] text-[#8B95A5] tabular-nums">
-              Divs {formatBaseMoney(position.dividendsReceivedCents)}
+              Divs {formatBaseMoney(position.dividendsReceivedCents, false, currency)}
             </div>
           </div>
           <div className="pl-3">
@@ -99,7 +101,7 @@ export function TradePanel({
               }`}
             >
               {unrealizedPnlCents >= 0 ? "+" : ""}
-              {formatBaseMoney(unrealizedPnlCents)}
+              {formatBaseMoney(unrealizedPnlCents, false, currency)}
             </div>
             <div
               className={`mt-0.5 font-mono text-[11px] tabular-nums ${
@@ -233,14 +235,16 @@ export function TradePanel({
                 {side === "BUY" ? "Estimated Total" : "Estimated Proceeds"}
               </span>
               <span className="font-mono text-sm font-semibold text-white tabular-nums">
-                {formatBaseMoney(orderTotalCents)}
+                {formatBaseMoney(orderTotalCents, false, currency)}
               </span>
             </div>
             <div className="flex items-center justify-between">
               <span className="text-[#8B95A5]">Cash After Order</span>
               <span className="font-mono text-[#C2CBD8] tabular-nums">
                 {formatBaseMoney(
-                  side === "BUY" ? cashCents - orderTotalCents : cashCents + orderTotalCents
+                  side === "BUY" ? cashCents - orderTotalCents : cashCents + orderTotalCents,
+                  false,
+                  currency
                 )}
               </span>
             </div>

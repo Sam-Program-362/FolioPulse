@@ -1,4 +1,5 @@
 import type { GameMode } from "@/engine/academy";
+import { isValidCurrencyCode, type CurrencyCode } from "@/engine/currency";
 import type { MacroPhase, SectorId, SimulationState } from "@/engine/types";
 
 export const SAVE_SCHEMA_VERSION = 1 as const;
@@ -17,6 +18,7 @@ export interface SavedSessionPayload {
   paceMultiplier: 0.5 | 1 | 2;
   hasInspectedFilings: boolean;
   selectedTicker: string;
+  currency?: CurrencyCode;
   sim: SimulationState;
 }
 
@@ -342,6 +344,14 @@ export function parseAndValidateSession(
     }
   }
 
+  let currency: CurrencyCode = "USD";
+  if (parsed.currency !== undefined) {
+    if (!isValidCurrencyCode(parsed.currency)) {
+      return { ok: false, error: "Invalid currency code in save file." };
+    }
+    currency = parsed.currency;
+  }
+
   const rawTicker = typeof parsed.selectedTicker === "string" ? parsed.selectedTicker : "";
   const validTicker = (sim.companyOrder as string[]).includes(rawTicker)
     ? rawTicker
@@ -356,6 +366,7 @@ export function parseAndValidateSession(
       paceMultiplier,
       hasInspectedFilings: parsed.hasInspectedFilings,
       selectedTicker: validTicker,
+      currency,
       sim: sim as unknown as SimulationState,
     },
   };

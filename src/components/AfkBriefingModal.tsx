@@ -2,15 +2,16 @@
 
 import { useEffect } from "react";
 import { AlertTriangle, Clock, Shield, TrendingDown, TrendingUp } from "lucide-react";
-import { formatBaseMoney } from "@/engine/currency";
+import { formatBaseMoney, type CurrencyCode } from "@/engine/currency";
 import type { AfkBriefing } from "@/engine/types";
 
 interface AfkBriefingModalProps {
   briefing: AfkBriefing;
   onDismiss: () => void;
+  currency?: CurrencyCode;
 }
 
-export function AfkBriefingModal({ briefing, onDismiss }: AfkBriefingModalProps) {
+export function AfkBriefingModal({ briefing, onDismiss, currency = "USD" }: AfkBriefingModalProps) {
   const positive = briefing.netWorthDeltaCents >= 0;
 
   useEffect(() => {
@@ -60,10 +61,10 @@ export function AfkBriefingModal({ briefing, onDismiss }: AfkBriefingModalProps)
             </div>
             <div className={`mt-1 text-lg font-semibold ${positive ? "text-gain" : "text-loss"}`}>
               {positive ? "+" : ""}
-              {formatBaseMoney(briefing.netWorthDeltaCents)}
+              {formatBaseMoney(briefing.netWorthDeltaCents, false, currency)}
             </div>
             <div className="text-[11px] text-[#8B95A5]">
-              Now {formatBaseMoney(briefing.endNetWorthCents)}
+              Now {formatBaseMoney(briefing.endNetWorthCents, false, currency)}
             </div>
           </div>
           <div className="pl-3">
@@ -71,7 +72,7 @@ export function AfkBriefingModal({ briefing, onDismiss }: AfkBriefingModalProps)
               Dividends &amp; Filings
             </div>
             <div className="mt-1 text-lg font-semibold text-white">
-              +{formatBaseMoney(briefing.dividendsEarnedCents)}
+              +{formatBaseMoney(briefing.dividendsEarnedCents, false, currency)}
             </div>
             <div className="text-[11px] text-[#8B95A5]">
               {briefing.earningsReleasedCount} quarterly filings released

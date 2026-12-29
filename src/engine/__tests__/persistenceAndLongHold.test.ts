@@ -222,4 +222,26 @@ describe("Phase 5: Local-first persistence serialization & validation", () => {
     };
     expect(parseAndValidateSession(serializeSession(badPos)).ok).toBe(false);
   });
+
+  it("persists valid currency codes, defaults legacy saves to USD, and rejects invalid codes", () => {
+    const legacy = makeValidPayload();
+    delete legacy.currency;
+    const legacyRes = parseAndValidateSession(serializeSession(legacy));
+    expect(legacyRes.ok).toBe(true);
+    if (legacyRes.ok) {
+      expect(legacyRes.data.currency).toBe("USD");
+    }
+
+    const inrPayload = makeValidPayload();
+    inrPayload.currency = "INR";
+    const inrRes = parseAndValidateSession(serializeSession(inrPayload));
+    expect(inrRes.ok).toBe(true);
+    if (inrRes.ok) {
+      expect(inrRes.data.currency).toBe("INR");
+    }
+
+    const badCurJson = serializeSession(inrPayload).replace('"currency": "INR"', '"currency": "DOGE"');
+    const badRes = parseAndValidateSession(badCurJson);
+    expect(badRes.ok).toBe(false);
+  });
 });
