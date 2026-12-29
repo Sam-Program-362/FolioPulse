@@ -242,7 +242,9 @@ export function TradePanel({
               <span className="text-[#8B95A5]">Cash After Order</span>
               <span className="font-mono text-[#C2CBD8] tabular-nums">
                 {formatBaseMoney(
-                  side === "BUY" ? cashCents - orderTotalCents : cashCents + orderTotalCents
+                  side === "BUY" ? cashCents - orderTotalCents : cashCents + orderTotalCents,
+                  false,
+                  currency
                 )}
               </span>
             </div>

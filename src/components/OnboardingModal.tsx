@@ -342,7 +342,7 @@ export function OnboardingModal({
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
                   {CAPITAL_OPTIONS.map((opt) => (
                     <button
-                      key={opt.value === undefined ? `Random (${formatBaseMoney(800_000, true, currency)}–${formatBaseMoney(1_500_000, true, currency)})` : formatBaseMoney(opt.value, false, currency)}
+                      key={opt.value ?? "random"}
                       type="button"
                       aria-pressed={startingCashCents === opt.value}
                       onClick={() => setStartingCashCents(opt.value)}
@@ -352,7 +352,7 @@ export function OnboardingModal({
                           : "border-white/[0.08] bg-surface text-[#8B95A5] hover:text-white"
                       }`}
                     >
-                      {opt.label}
+                      {opt.value === undefined ? `Random (${formatBaseMoney(800_000, true, currency)}–${formatBaseMoney(1_500_000, true, currency)})` : formatBaseMoney(opt.value, false, currency)}
                     </button>
                   ))}
                 </div>
