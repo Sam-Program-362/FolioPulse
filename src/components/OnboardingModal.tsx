@@ -1,9 +1,21 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Activity, Clock, Compass, GraduationCap, Shield, Sliders, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  CheckCircle2,
+  Clock,
+  Compass,
+  Download,
+  GraduationCap,
+  HardDrive,
+  Shield,
+  Sliders,
+  Upload,
+  X,
+} from "lucide-react";
 import type { ClockMode } from "@/engine/types";
 import type { GameMode } from "@/engine/academy";
+import { BrandMark } from "./BrandMark";
 
 export interface SessionLaunchConfig {
   mode: GameMode;
@@ -21,7 +33,10 @@ interface OnboardingModalProps {
   initialClockMode?: ClockMode;
   initialMaxOfflineDaysCap?: number | null;
   initialPaceMultiplier?: 0.5 | 1 | 2;
+  lastSavedAtMs?: number | null;
   onStart: (config: SessionLaunchConfig) => void;
+  onExportSave?: () => void;
+  onImportSave?: (rawJson: string) => string | null;
   onClose?: () => void;
 }
 
@@ -51,7 +66,10 @@ export function OnboardingModal({
   initialClockMode = "ACTIVE_ONLY",
   initialMaxOfflineDaysCap = 60,
   initialPaceMultiplier = 1,
+  lastSavedAtMs = null,
   onStart,
+  onExportSave,
+  onImportSave,
   onClose,
 }: OnboardingModalProps) {
   const [selectedMode, setSelectedMode] = useState<GameMode>(initialMode);
@@ -61,6 +79,8 @@ export function OnboardingModal({
   );
   const [paceMultiplier, setPaceMultiplier] = useState<0.5 | 1 | 2>(initialPaceMultiplier);
   const [startingCashCents, setStartingCashCents] = useState<number | undefined>(undefined);
+  const [ioStatus, setIoStatus] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (isFirstLaunch || !onClose) return;
@@ -82,6 +102,33 @@ export function OnboardingModal({
     });
   };
 
+  const handleExportClick = () => {
+    if (!onExportSave) return;
+    onExportSave();
+    setIoStatus({ kind: "ok", text: "Exported .json save backup to your device." });
+  };
+
+  const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !onImportSave) return;
+    if (file.size > 5 * 1024 * 1024) {
+      setIoStatus({ kind: "err", text: "Save file exceeds the 5 MB safety limit." });
+      return;
+    }
+    try {
+      const text = await file.text();
+      const err = onImportSave(text);
+      if (err) {
+        setIoStatus({ kind: "err", text: err });
+      } else {
+        setIoStatus({ kind: "ok", text: "Save imported successfully." });
+      }
+    } catch {
+      setIoStatus({ kind: "err", text: "Could not read the selected file." });
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
@@ -94,9 +141,7 @@ export function OnboardingModal({
         <div className="flex items-start justify-between gap-4 border-b border-white/[0.08] pb-4">
           <div>
             <div className="flex items-center gap-2">
-              <div className="flex h-7 w-7 items-center justify-center rounded-md bg-accent/15 text-accent">
-                <Activity className="h-4 w-4" strokeWidth={2.2} />
-              </div>
+              <BrandMark className="h-7 w-7 shrink-0" />
               <span className="text-sm font-semibold tracking-tight text-white">FolioPulse</span>
             </div>
             <h2
@@ -296,6 +341,67 @@ export function OnboardingModal({
                 </div>
               </div>
             </div>
+          </div>
+        )}
+
+        {/* Local-First Save Data Backup (Export / Import JSON) */}
+        {(onExportSave || onImportSave) && (
+          <div className="mt-4 space-y-2.5 border-t border-white/[0.08] pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-[#8B95A5]">
+                <HardDrive className="h-3.5 w-3.5 text-accent" />
+                Local Save Data (On-Device)
+              </div>
+              {lastSavedAtMs && (
+                <span className="inline-flex items-center gap-1 font-mono text-[11px] text-gain">
+                  <CheckCircle2 className="h-3 w-3" />
+                  Auto-saved locally
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {!isFirstLaunch && onExportSave && (
+                <button
+                  type="button"
+                  onClick={handleExportClick}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.1] bg-surface px-3 py-1.5 text-xs text-[#EDF2F7] transition-colors hover:bg-elevated"
+                >
+                  <Download className="h-3.5 w-3.5 text-accent" />
+                  Export Save (.json)
+                </button>
+              )}
+
+              {onImportSave && (
+                <>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="application/json,.json"
+                    onChange={handleFileSelected}
+                    className="hidden"
+                    aria-label="Import FolioPulse JSON save file"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.1] bg-surface px-3 py-1.5 text-xs text-[#EDF2F7] transition-colors hover:bg-elevated"
+                  >
+                    <Upload className="h-3.5 w-3.5 text-accent" />
+                    Import Save (.json)
+                  </button>
+                </>
+              )}
+            </div>
+
+            {ioStatus && (
+              <p
+                role="status"
+                className={`text-xs ${ioStatus.kind === "ok" ? "text-gain" : "text-loss"}`}
+              >
+                {ioStatus.text}
+              </p>
+            )}
           </div>
         )}
 

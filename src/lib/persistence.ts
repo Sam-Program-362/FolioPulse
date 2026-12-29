@@ -1,0 +1,486 @@
+import type { GameMode } from "@/engine/academy";
+import type { MacroPhase, SectorId, SimulationState } from "@/engine/types";
+
+export const SAVE_SCHEMA_VERSION = 1 as const;
+export const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
+const MAX_JSON_DEPTH = 12;
+const MIN_VALID_TIMESTAMP_MS = 1_577_836_800_000; // 2020-01-01T00:00:00Z
+const IDB_NAME = "foliopulse_db";
+const IDB_STORE = "sessions";
+const IDB_KEY = "active";
+const LS_FALLBACK_KEY = "foliopulse_session_v1";
+
+export interface SavedSessionPayload {
+  version: typeof SAVE_SCHEMA_VERSION;
+  savedAtMs: number;
+  gameMode: GameMode;
+  paceMultiplier: 0.5 | 1 | 2;
+  hasInspectedFilings: boolean;
+  selectedTicker: string;
+  sim: SimulationState;
+}
+
+const VALID_MACRO_PHASES = new Set<MacroPhase>([
+  "EXPANSION",
+  "BOOM",
+  "SLOWDOWN",
+  "RECESSION",
+  "RECOVERY",
+]);
+
+const VALID_SECTORS = new Set<SectorId>([
+  "TECH",
+  "ENERGY",
+  "CONSUMER",
+  "HEALTHCARE",
+  "FINANCE",
+  "STARTUPS",
+]);
+
+const VALID_SPEEDS = new Set([0, 1, 2, 4]);
+const VALID_TX_TYPES = new Set(["BUY", "SELL", "DIVIDEND", "BANKRUPTCY_WIPEOUT"]);
+const VALID_WIRE_CHANNELS = new Set(["FILING", "NEWS", "SOCIAL", "FORUM"]);
+const VALID_WIRE_TRUTHS = new Set([
+  "FACTUAL",
+  "PAID_PR",
+  "FAKE_RUMOR",
+  "REAL_LEAK",
+  "DELAYED_DISCLOSURE",
+]);
+
+const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function isPlainRecord(val: unknown): val is Record<string, unknown> {
+  if (typeof val !== "object" || val === null || Array.isArray(val)) return false;
+  const proto = Object.getPrototypeOf(val);
+  return proto === Object.prototype || proto === null;
+}
+
+function isFiniteInt(val: unknown): val is number {
+  return typeof val === "number" && Number.isFinite(val) && Number.isInteger(val);
+}
+
+function isFiniteNum(val: unknown): val is number {
+  return typeof val === "number" && Number.isFinite(val);
+}
+
+function inspectJsonSafety(
+  val: unknown,
+  depth = 0
+): "ok" | "dangerous_key" | "depth_exceeded" {
+  if (depth > MAX_JSON_DEPTH) return "depth_exceeded";
+  if (typeof val !== "object" || val === null) return "ok";
+  if (Array.isArray(val)) {
+    for (const item of val) {
+      const res = inspectJsonSafety(item, depth + 1);
+      if (res !== "ok") return res;
+    }
+    return "ok";
+  }
+  for (const key of Object.keys(val as Record<string, unknown>)) {
+    if (DANGEROUS_KEYS.has(key)) return "dangerous_key";
+    const res = inspectJsonSafety((val as Record<string, unknown>)[key], depth + 1);
+    if (res !== "ok") return res;
+  }
+  return "ok";
+}
+
+function isValidClue(val: unknown): boolean {
+  if (!isPlainRecord(val)) return false;
+  return (
+    isFiniteInt(val.day) &&
+    typeof val.sourceName === "string" &&
+    typeof val.channel === "string" &&
+    VALID_WIRE_CHANNELS.has(val.channel) &&
+    typeof val.truth === "string" &&
+    VALID_WIRE_TRUTHS.has(val.truth) &&
+    typeof val.headline === "string" &&
+    typeof val.takeaway === "string"
+  );
+}
+
+export function serializeSession(payload: SavedSessionPayload): string {
+  return JSON.stringify(payload, null, 2);
+}
+
+export function parseAndValidateSession(
+  raw: string
+): { ok: true; data: SavedSessionPayload } | { ok: false; error: string } {
+  if (typeof raw !== "string" || raw.trim().length === 0) {
+    return { ok: false, error: "Save file is empty." };
+  }
+  const byteLength = new TextEncoder().encode(raw).length;
+  if (byteLength > MAX_IMPORT_BYTES) {
+    return { ok: false, error: "Save file exceeds the 5 MB safety limit." };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { ok: false, error: "Invalid JSON format. Please select a FolioPulse .json save file." };
+  }
+
+  if (!isPlainRecord(parsed)) {
+    return { ok: false, error: "Save file root must be a JSON object." };
+  }
+
+  const safety = inspectJsonSafety(parsed);
+  if (safety === "dangerous_key") {
+    return { ok: false, error: "Save file rejected: contains disallowed prototype keys." };
+  }
+  if (safety === "depth_exceeded") {
+    return { ok: false, error: "Save file rejected: nesting depth exceeds safety limit." };
+  }
+
+  if (parsed.version !== SAVE_SCHEMA_VERSION) {
+    return {
+      ok: false,
+      error: `Unsupported save version (${String(parsed.version ?? "unknown")}). Expected v${SAVE_SCHEMA_VERSION}.`,
+    };
+  }
+
+  const gameMode = parsed.gameMode;
+  if (gameMode !== "ACADEMY" && gameMode !== "SANDBOX") {
+    return { ok: false, error: "Invalid gameMode in save file." };
+  }
+
+  const paceMultiplier = parsed.paceMultiplier;
+  if (paceMultiplier !== 0.5 && paceMultiplier !== 1 && paceMultiplier !== 2) {
+    return { ok: false, error: "Invalid paceMultiplier in save file." };
+  }
+
+  if (typeof parsed.hasInspectedFilings !== "boolean") {
+    return { ok: false, error: "Invalid hasInspectedFilings flag in save file." };
+  }
+
+  if (!isFiniteNum(parsed.savedAtMs) || parsed.savedAtMs < MIN_VALID_TIMESTAMP_MS) {
+    return { ok: false, error: "Invalid savedAtMs timestamp in save file." };
+  }
+
+  const sim = parsed.sim;
+  if (!isPlainRecord(sim)) {
+    return { ok: false, error: "Missing simulation state in save file." };
+  }
+
+  if (!isFiniteInt(sim.currentDay) || sim.currentDay < 1) {
+    return { ok: false, error: "Invalid simulation currentDay." };
+  }
+  if (!isFiniteNum(sim.seed) || !isFiniteNum(sim.rngState)) {
+    return { ok: false, error: "Invalid simulation RNG state." };
+  }
+  if (
+    !isFiniteInt(sim.macroDaysRemaining) ||
+    sim.macroDaysRemaining < 0 ||
+    !isFiniteInt(sim.interestRateBps) ||
+    !isFiniteInt(sim.nextTxSeq) ||
+    sim.nextTxSeq < 1 ||
+    !isFiniteInt(sim.nextWireSeq) ||
+    sim.nextWireSeq < 1
+  ) {
+    return { ok: false, error: "Invalid simulation counters in save file." };
+  }
+
+  if (typeof sim.macroPhase !== "string" || !VALID_MACRO_PHASES.has(sim.macroPhase as MacroPhase)) {
+    return { ok: false, error: "Invalid macroPhase in save file." };
+  }
+
+  if (!Array.isArray(sim.companyOrder) || sim.companyOrder.length === 0) {
+    return { ok: false, error: "Save file has no companies." };
+  }
+
+  if (!isPlainRecord(sim.companies)) {
+    return { ok: false, error: "Invalid companies map in save file." };
+  }
+
+  for (const ticker of sim.companyOrder) {
+    if (typeof ticker !== "string" || !Object.hasOwn(sim.companies, ticker)) {
+      return { ok: false, error: `Company data missing for ticker ${String(ticker)}.` };
+    }
+    const co = sim.companies[ticker];
+    if (
+      !isPlainRecord(co) ||
+      co.ticker !== ticker ||
+      typeof co.name !== "string" ||
+      typeof co.sector !== "string" ||
+      !VALID_SECTORS.has(co.sector as SectorId) ||
+      (co.status !== "ACTIVE" && co.status !== "BANKRUPT") ||
+      !isFiniteInt(co.priceCents) ||
+      co.priceCents < 0 ||
+      !isFiniteInt(co.prevDayPriceCents) ||
+      !isFiniteInt(co.intrinsicValueCents) ||
+      !isFiniteNum(co.sentimentScore) ||
+      !isFiniteNum(co.hypeScore) ||
+      !isPlainRecord(co.hidden) ||
+      !Array.isArray(co.quarterlyReports) ||
+      co.quarterlyReports.length === 0 ||
+      !co.quarterlyReports.every((r) => isPlainRecord(r)) ||
+      !Array.isArray(co.priceHistory) ||
+      !co.priceHistory.every((p) => isFiniteInt(p) && p >= 0)
+    ) {
+      return { ok: false, error: `Corrupted company record for ${ticker}.` };
+    }
+  }
+
+  if (!isPlainRecord(sim.portfolio)) {
+    return { ok: false, error: "Missing portfolio in save file." };
+  }
+  const pf = sim.portfolio;
+  if (
+    !isFiniteInt(pf.cashCents) ||
+    pf.cashCents < 0 ||
+    !isFiniteInt(pf.startingCashCents) ||
+    pf.startingCashCents <= 0 ||
+    !isPlainRecord(pf.positions) ||
+    !Array.isArray(pf.transactions) ||
+    !Array.isArray(pf.lossAutopsies) ||
+    !Array.isArray(pf.netWorthHistory) ||
+    !pf.netWorthHistory.every((n) => isFiniteInt(n) && n >= 0)
+  ) {
+    return { ok: false, error: "Corrupted portfolio balances or ledger in save file." };
+  }
+
+  // Validate every position entry
+  for (const [posKey, posVal] of Object.entries(pf.positions)) {
+    if (
+      !Object.hasOwn(sim.companies, posKey) ||
+      !isPlainRecord(posVal) ||
+      posVal.ticker !== posKey ||
+      !isFiniteInt(posVal.shares) ||
+      posVal.shares <= 0 ||
+      !isFiniteInt(posVal.avgCostBasisCents) ||
+      posVal.avgCostBasisCents < 0 ||
+      !isFiniteInt(posVal.totalInvestedCents) ||
+      posVal.totalInvestedCents < 0 ||
+      !isFiniteInt(posVal.realizedPnlCents) ||
+      !isFiniteInt(posVal.dividendsReceivedCents) ||
+      !isFiniteInt(posVal.entryDay) ||
+      posVal.entryDay < 1 ||
+      !Array.isArray(posVal.entryRedFlags) ||
+      !posVal.entryRedFlags.every((f) => typeof f === "string") ||
+      (posVal.encounteredWireClues !== undefined &&
+        (!Array.isArray(posVal.encounteredWireClues) ||
+          !posVal.encounteredWireClues.every(isValidClue)))
+    ) {
+      return { ok: false, error: `Corrupted position record for ${posKey}.` };
+    }
+  }
+
+  // Validate transactions & autopsies element shapes
+  for (const tx of pf.transactions) {
+    if (
+      !isPlainRecord(tx) ||
+      typeof tx.id !== "string" ||
+      !isFiniteInt(tx.day) ||
+      typeof tx.type !== "string" ||
+      !VALID_TX_TYPES.has(tx.type) ||
+      typeof tx.ticker !== "string" ||
+      !isFiniteInt(tx.shares) ||
+      !isFiniteInt(tx.priceCents) ||
+      !isFiniteInt(tx.totalCents)
+    ) {
+      return { ok: false, error: "Corrupted transaction ledger entry in save file." };
+    }
+  }
+
+  for (const au of pf.lossAutopsies) {
+    if (
+      !isPlainRecord(au) ||
+      typeof au.id !== "string" ||
+      !isFiniteInt(au.day) ||
+      typeof au.ticker !== "string" ||
+      (au.cause !== "REALIZED_LOSS" && au.cause !== "BANKRUPTCY") ||
+      typeof au.summary !== "string" ||
+      !Array.isArray(au.entryRedFlags) ||
+      !Array.isArray(au.exitRedFlags) ||
+      !Array.isArray(au.infoWarfareClues)
+    ) {
+      return { ok: false, error: "Corrupted Loss Autopsy entry in save file." };
+    }
+  }
+
+  // Validate clock thoroughly (prevents epoch-0 AFK DoS loops)
+  if (!isPlainRecord(sim.clock)) {
+    return { ok: false, error: "Missing clock configuration in save file." };
+  }
+  const clk = sim.clock;
+  if (
+    (clk.mode !== "ACTIVE_ONLY" && clk.mode !== "AFK_LIVING") ||
+    !VALID_SPEEDS.has(clk.speed as number) ||
+    !isFiniteNum(clk.secondsPerDay) ||
+    clk.secondsPerDay <= 0 ||
+    !isFiniteNum(clk.afkDaysPerRealHour) ||
+    clk.afkDaysPerRealHour <= 0 ||
+    clk.afkDaysPerRealHour > 24 ||
+    (clk.maxOfflineDaysCap !== null &&
+      (!isFiniteInt(clk.maxOfflineDaysCap) ||
+        clk.maxOfflineDaysCap < 1 ||
+        clk.maxOfflineDaysCap > 3650)) ||
+    typeof clk.autoPauseOnMajorEvent !== "boolean" ||
+    !isFiniteNum(clk.lastActiveTimestampMs) ||
+    clk.lastActiveTimestampMs < MIN_VALID_TIMESTAMP_MS
+  ) {
+    return { ok: false, error: "Invalid clock configuration in save file." };
+  }
+
+  if (!Array.isArray(sim.wireItems)) {
+    return { ok: false, error: "Invalid wireItems array in save file." };
+  }
+  for (const w of sim.wireItems) {
+    if (
+      !isPlainRecord(w) ||
+      typeof w.id !== "string" ||
+      !isFiniteInt(w.day) ||
+      typeof w.channel !== "string" ||
+      !VALID_WIRE_CHANNELS.has(w.channel) ||
+      typeof w.truth !== "string" ||
+      !VALID_WIRE_TRUTHS.has(w.truth) ||
+      typeof w.headline !== "string" ||
+      typeof w.body !== "string"
+    ) {
+      return { ok: false, error: "Corrupted wire feed entry in save file." };
+    }
+  }
+
+  const rawTicker = typeof parsed.selectedTicker === "string" ? parsed.selectedTicker : "";
+  const validTicker = (sim.companyOrder as string[]).includes(rawTicker)
+    ? rawTicker
+    : (sim.companyOrder as string[])[0];
+
+  return {
+    ok: true,
+    data: {
+      version: SAVE_SCHEMA_VERSION,
+      savedAtMs: parsed.savedAtMs,
+      gameMode,
+      paceMultiplier,
+      hasInspectedFilings: parsed.hasInspectedFilings,
+      selectedTicker: validTicker,
+      sim: sim as unknown as SimulationState,
+    },
+  };
+}
+
+function openDb(): Promise<IDBDatabase | null> {
+  if (typeof window === "undefined" || !("indexedDB" in window)) {
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve) => {
+    try {
+      const req = window.indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) {
+          db.createObjectStore(IDB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+export async function saveSessionToDevice(payload: SavedSessionPayload): Promise<boolean> {
+  const json = serializeSession(payload);
+  let saved = false;
+
+  const db = await openDb();
+  if (db) {
+    saved = await new Promise<boolean>((resolve) => {
+      try {
+        const tx = db.transaction(IDB_STORE, "readwrite");
+        tx.objectStore(IDB_STORE).put(json, IDB_KEY);
+        tx.oncomplete = () => {
+          db.close();
+          resolve(true);
+        };
+        tx.onerror = () => {
+          db.close();
+          resolve(false);
+        };
+      } catch {
+        db.close();
+        resolve(false);
+      }
+    });
+  }
+
+  if (!saved && typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(LS_FALLBACK_KEY, json);
+      saved = true;
+    } catch {
+      // Storage quota exceeded or disabled
+    }
+  }
+  return saved;
+}
+
+export async function loadSessionFromDevice(): Promise<SavedSessionPayload | null> {
+  let raw: string | null = null;
+
+  const db = await openDb();
+  if (db) {
+    raw = await new Promise<string | null>((resolve) => {
+      try {
+        const tx = db.transaction(IDB_STORE, "readonly");
+        const req = tx.objectStore(IDB_STORE).get(IDB_KEY);
+        req.onsuccess = () => {
+          db.close();
+          resolve(typeof req.result === "string" ? req.result : null);
+        };
+        req.onerror = () => {
+          db.close();
+          resolve(null);
+        };
+      } catch {
+        db.close();
+        resolve(null);
+      }
+    });
+  }
+
+  if (!raw && typeof window !== "undefined") {
+    try {
+      raw = window.localStorage.getItem(LS_FALLBACK_KEY);
+    } catch {
+      raw = null;
+    }
+  }
+
+  if (!raw) return null;
+  const validated = parseAndValidateSession(raw);
+  return validated.ok ? validated.data : null;
+}
+
+export async function clearSavedSession(): Promise<void> {
+  const db = await openDb();
+  if (db) {
+    await new Promise<void>((resolve) => {
+      try {
+        const tx = db.transaction(IDB_STORE, "readwrite");
+        tx.objectStore(IDB_STORE).delete(IDB_KEY);
+        tx.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+        tx.onerror = () => {
+          db.close();
+          resolve();
+        };
+      } catch {
+        db.close();
+        resolve();
+      }
+    });
+  }
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.removeItem(LS_FALLBACK_KEY);
+    } catch {
+      // ignore
+    }
+  }
+}

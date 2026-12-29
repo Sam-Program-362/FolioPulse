@@ -1,7 +1,12 @@
 import { computeIntrinsicValueCents, detectReportRedFlags } from "./companies";
 import { generateDailyWire, MAX_WIRE_ITEMS } from "./infoWarfare";
 import { toBaseCents } from "./currency";
-import { buildLossAutopsy, getPortfolioSummary } from "./portfolio";
+import {
+  buildLossAutopsy,
+  getPortfolioSummary,
+  mergeAutopsyClues,
+  wireItemToClue,
+} from "./portfolio";
 import { nextInt, nextNormal, nextUniform } from "./rng";
 import type {
   CompanyState,
@@ -457,6 +462,19 @@ export function stepTradingDay(state: SimulationState): DayStepResult {
       ...target,
       sentimentScore: Number(clamp(target.sentimentScore + imp.sentimentDelta, -1, 1).toFixed(4)),
       hypeScore: Number(clamp(target.hypeScore + imp.hypeDelta, 0, 1).toFixed(4)),
+    };
+  }
+
+  // Archive any non-factual wire items hitting currently held positions so 200+ day holds preserve early clues
+  for (const item of wireRes.newItems) {
+    if (!item.ticker || item.truth === "FACTUAL") continue;
+    const held = Object.hasOwn(nextPositions, item.ticker) ? nextPositions[item.ticker] : undefined;
+    if (!held) continue;
+    const clue = wireItemToClue(item);
+    if (!clue) continue;
+    nextPositions[item.ticker] = {
+      ...held,
+      encounteredWireClues: mergeAutopsyClues(held.encounteredWireClues, [clue]),
     };
   }
 

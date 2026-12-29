@@ -35,30 +35,70 @@ const WIRE_TRUTH_TAKEAWAY: Record<Exclude<WireTruth, "FACTUAL">, string> = {
     "Buried regulatory disclosure — quiet after-hours filings often reveal liquidity or leadership trouble early.",
 };
 
-export function extractInfoWarfareClues(
-  wireItems: WireItem[] | undefined,
-  ticker: string,
-  entryDay: number,
-  exitDay: number
-): AutopsyWireClue[] {
-  if (!wireItems || wireItems.length === 0) return [];
-  const windowStart = Math.max(1, entryDay - 10);
-  const relevant = wireItems.filter(
-    (item) =>
-      item.ticker === ticker &&
-      item.truth !== "FACTUAL" &&
-      item.day >= windowStart &&
-      item.day <= exitDay
-  );
-
-  return relevant.slice(0, 3).map((item) => ({
+export function wireItemToClue(item: WireItem): AutopsyWireClue | null {
+  if (item.truth === "FACTUAL") return null;
+  return {
     day: item.day,
     sourceName: item.sourceName,
     channel: item.channel,
     truth: item.truth,
     headline: item.headline,
-    takeaway: WIRE_TRUTH_TAKEAWAY[item.truth as Exclude<WireTruth, "FACTUAL">],
-  }));
+    takeaway: WIRE_TRUTH_TAKEAWAY[item.truth],
+  };
+}
+
+export function mergeAutopsyClues(
+  existing: AutopsyWireClue[] | undefined,
+  incoming: AutopsyWireClue[],
+  maxClues = 12
+): AutopsyWireClue[] {
+  const seen = new Set<string>();
+  const combined = [...incoming, ...(existing ?? [])];
+  combined.sort((a, b) => b.day - a.day);
+  const deduped: AutopsyWireClue[] = [];
+  for (const clue of combined) {
+    const key = `${clue.day}:${clue.channel}:${clue.headline}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    deduped.push(clue);
+  }
+  if (deduped.length <= maxClues) return deduped;
+  if (maxClues <= 1) return deduped.slice(0, maxClues);
+  // Preserve newest (maxClues - 1) clues plus the earliest entry-window clue
+  return [...deduped.slice(0, maxClues - 1), deduped[deduped.length - 1]];
+}
+
+export function extractInfoWarfareClues(
+  wireItems: WireItem[] | undefined,
+  ticker: string,
+  entryDay: number,
+  exitDay: number,
+  archivedClues?: AutopsyWireClue[]
+): AutopsyWireClue[] {
+  const windowStart = Math.max(1, entryDay - 10);
+  const liveClues: AutopsyWireClue[] = [];
+  if (wireItems && wireItems.length > 0) {
+    for (const item of wireItems) {
+      if (
+        item.ticker === ticker &&
+        item.truth !== "FACTUAL" &&
+        item.day >= windowStart &&
+        item.day <= exitDay
+      ) {
+        const clue = wireItemToClue(item);
+        if (clue) liveClues.push(clue);
+      }
+    }
+  }
+  const validArchived = (archivedClues ?? []).filter(
+    (c) => c.truth !== "FACTUAL" && c.day >= windowStart && c.day <= exitDay
+  );
+  const allClues = mergeAutopsyClues(validArchived, liveClues, 16);
+  if (allClues.length <= 3) return allClues;
+  // Preserve both the 2 most recent warning signs and the earliest entry-window lure
+  const newestTwo = allClues.slice(0, 2);
+  const earliest = allClues[allClues.length - 1];
+  return [...newestTwo, earliest];
 }
 
 export function buildLossAutopsy(params: {
@@ -83,7 +123,13 @@ export function buildLossAutopsy(params: {
       ? Number((company.priceCents / company.intrinsicValueCents).toFixed(2))
       : null;
 
-  const infoWarfareClues = extractInfoWarfareClues(wireItems, company.ticker, position.entryDay, day);
+  const infoWarfareClues = extractInfoWarfareClues(
+    wireItems,
+    company.ticker,
+    position.entryDay,
+    day,
+    position.encounteredWireClues
+  );
   const hadPaidPr = infoWarfareClues.some((c) => c.truth === "PAID_PR");
 
   let summary: string;
@@ -210,6 +256,21 @@ export function buyShares(
   const newTotalInvested = (existing?.totalInvestedCents ?? 0) + totalCostCents;
   const newAvgCost = Math.round(newTotalInvested / newShares);
 
+  // Archive recent non-factual wire clues at entry so 200+ day holds never lose them
+  const entryWindowStart = Math.max(1, state.currentDay - 10);
+  const recentClues: AutopsyWireClue[] = [];
+  for (const item of state.wireItems) {
+    if (
+      item.ticker === ticker &&
+      item.truth !== "FACTUAL" &&
+      item.day >= entryWindowStart &&
+      item.day <= state.currentDay
+    ) {
+      const clue = wireItemToClue(item);
+      if (clue) recentClues.push(clue);
+    }
+  }
+
   const updatedPosition: Position = {
     ticker,
     shares: newShares,
@@ -221,6 +282,7 @@ export function buyShares(
       ? Array.from(new Set([...existing.entryRedFlags, ...currentFlags]))
       : currentFlags,
     entryDay: existing?.entryDay ?? state.currentDay,
+    encounteredWireClues: mergeAutopsyClues(existing?.encounteredWireClues, recentClues),
   };
 
   const tx: Transaction = {
