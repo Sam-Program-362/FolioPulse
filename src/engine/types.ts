@@ -1,0 +1,227 @@
+import type { BaseCents } from "./currency";
+
+export type SectorId =
+  | "TECH"
+  | "ENERGY"
+  | "CONSUMER"
+  | "HEALTHCARE"
+  | "FINANCE"
+  | "STARTUPS";
+
+export type CompanyArchetype =
+  | "COMPOUNDER"
+  | "DIVIDEND_ANCHOR"
+  | "HYPE_TRAP"
+  | "TURNAROUND"
+  | "DEBT_BOMB"
+  | "HIGH_BETA_STARTUP";
+
+export type MacroPhase =
+  | "EXPANSION"
+  | "BOOM"
+  | "SLOWDOWN"
+  | "RECESSION"
+  | "RECOVERY";
+
+export type ClockMode = "ACTIVE_ONLY" | "AFK_LIVING";
+export type ClockSpeed = 0 | 1 | 2 | 4;
+
+export type FundamentalRedFlag =
+  | "RISING_DEBT"
+  | "DECLINING_REVENUE"
+  | "NEGATIVE_CASH_FLOW"
+  | "SHARE_DILUTION"
+  | "EXTREME_VALUATION"
+  | "LOW_CASH_RUNWAY"
+  | "HYPE_DISCONNECT";
+
+export interface QuarterlyReport {
+  quarter: 1 | 2 | 3 | 4;
+  year: number;
+  dayPublished: number;
+  revenueCents: BaseCents;
+  netProfitCents: BaseCents;
+  operatingCashFlowCents: BaseCents;
+  cashOnHandCents: BaseCents;
+  totalDebtCents: BaseCents;
+  equityCents: BaseCents;
+  sharesOutstanding: number;
+  epsCents: BaseCents;
+  peRatio: number | null;
+  debtToEquity: number;
+  revenueGrowthYoYPct: number;
+  dividendPerShareCents: BaseCents;
+  redFlags: FundamentalRedFlag[];
+}
+
+export interface HiddenFundamentals {
+  /** Expected annual revenue growth rate in normal macro conditions (e.g. 0.14 = +14%/yr) */
+  baseRevenueGrowthAnnual: number;
+  /** Target net profit margin (e.g. 0.18 = 18%, or negative for cash-burning firms) */
+  targetNetMargin: number;
+  /** 0..1: Higher integrity resists accounting spin and reckless debt */
+  managementIntegrity: number;
+  /** 0..1: Stronger moat cushions revenue during recessions */
+  moatStrength: number;
+  /** 0..1: Likelihood of issuing dilutive equity when cash runs low */
+  dilutionPropensity: number;
+  /** Target dividend payout ratio of positive quarterly net profit (0..0.6) */
+  dividendPayoutRatio: number;
+  /** Sensitivity to macro swings (0.5 = defensive, 1.6 = cyclical) */
+  sectorBeta: number;
+}
+
+export interface CompanyState {
+  id: string;
+  ticker: string;
+  name: string;
+  sector: SectorId;
+  archetype: CompanyArchetype;
+  tagline: string;
+  foundedYear: number;
+  status: "ACTIVE" | "BANKRUPT";
+  bankruptDay: number | null;
+  hidden: HiddenFundamentals;
+  priceCents: BaseCents;
+  prevDayPriceCents: BaseCents;
+  intrinsicValueCents: BaseCents;
+  /** -1 (extreme panic) to +1 (extreme euphoria) */
+  sentimentScore: number;
+  /** 0 (quiet) to 1 (viral media frenzy) */
+  hypeScore: number;
+  /** Rolling history of closing prices (capped at 260 trading days) */
+  priceHistory: BaseCents[];
+  /** Historical & newly published quarterly financial reports (newest last) */
+  quarterlyReports: QuarterlyReport[];
+  /** Consecutive quarters of negative operating cash flow */
+  consecutiveLossQuarters: number;
+}
+
+export interface Position {
+  ticker: string;
+  shares: number;
+  avgCostBasisCents: BaseCents;
+  totalInvestedCents: BaseCents;
+  realizedPnlCents: BaseCents;
+  dividendsReceivedCents: BaseCents;
+  /** Red flags present on the company when the player opened/added to this position */
+  entryRedFlags: FundamentalRedFlag[];
+  entryDay: number;
+}
+
+export type TransactionType = "BUY" | "SELL" | "DIVIDEND" | "BANKRUPTCY_WIPEOUT";
+
+export interface Transaction {
+  id: string;
+  day: number;
+  type: TransactionType;
+  ticker: string;
+  shares: number;
+  priceCents: BaseCents;
+  totalCents: BaseCents;
+  realizedPnlCents?: BaseCents;
+}
+
+export interface LossAutopsyHint {
+  id: string;
+  day: number;
+  ticker: string;
+  companyName: string;
+  cause: "REALIZED_LOSS" | "BANKRUPTCY";
+  lossCents: BaseCents;
+  lossPct: number;
+  entryDay: number;
+  holdDays: number;
+  entryRedFlags: FundamentalRedFlag[];
+  exitRedFlags: FundamentalRedFlag[];
+  priceToIntrinsicAtExit: number | null;
+  summary: string;
+}
+
+export interface PortfolioState {
+  startingCashCents: BaseCents;
+  cashCents: BaseCents;
+  positions: Record<string, Position>;
+  transactions: Transaction[];
+  lossAutopsies: LossAutopsyHint[];
+  /** Rolling daily net worth snapshots (capped at 260 entries) */
+  netWorthHistory: BaseCents[];
+}
+
+export interface ClockConfig {
+  mode: ClockMode;
+  speed: ClockSpeed;
+  /** Real seconds per in-game trading day at 1x speed (default 60s) */
+  secondsPerDay: number;
+  /** Trading days simulated per real AFK hour when mode === AFK_LIVING (default 2.5 -> 60 days/24h) */
+  afkDaysPerRealHour: number;
+  /** Max trading days simulated while AFK (null = hardcore uncapped) */
+  maxOfflineDaysCap: number | null;
+  autoPauseOnMajorEvent: boolean;
+  lastActiveTimestampMs: number;
+}
+
+export interface SimulationState {
+  seed: number;
+  rngState: number;
+  /** 1-based trading day counter (5 days/week, 60 days/quarter, 240 days/year) */
+  currentDay: number;
+  macroPhase: MacroPhase;
+  macroDaysRemaining: number;
+  /** Annualized base interest rate in basis points (e.g. 425 = 4.25%) */
+  interestRateBps: number;
+  companies: Record<string, CompanyState>;
+  companyOrder: string[];
+  portfolio: PortfolioState;
+  clock: ClockConfig;
+  nextTxSeq: number;
+}
+
+export interface AfkMover {
+  ticker: string;
+  name: string;
+  changePct: number;
+}
+
+export interface AfkBriefing {
+  daysSimulated: number;
+  wasCapped: boolean;
+  capDaysApplied: number | null;
+  startDay: number;
+  endDay: number;
+  startNetWorthCents: BaseCents;
+  endNetWorthCents: BaseCents;
+  netWorthDeltaCents: BaseCents;
+  dividendsEarnedCents: BaseCents;
+  earningsReleasedCount: number;
+  bankruptcies: string[];
+  topGainer: AfkMover | null;
+  topLoser: AfkMover | null;
+}
+
+export interface PortfolioSummary {
+  cashCents: BaseCents;
+  investedValueCents: BaseCents;
+  totalNetWorthCents: BaseCents;
+  totalUnrealizedPnlCents: BaseCents;
+  totalRealizedPnlCents: BaseCents;
+  totalDividendsCents: BaseCents;
+  totalReturnPct: number;
+  sectorAllocationPct: Partial<Record<SectorId, number>>;
+}
+
+export interface TradeResult {
+  ok: boolean;
+  error?: string;
+  state: SimulationState;
+  transaction?: Transaction;
+  autopsy?: LossAutopsyHint;
+}
+
+export interface DayStepResult {
+  state: SimulationState;
+  earningsPublishedTickers: string[];
+  bankruptTickers: string[];
+  dividendsPaidCents: BaseCents;
+  macroChangedTo: MacroPhase | null;
+}
