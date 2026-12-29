@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Clock,
+  Coins,
   Compass,
   GraduationCap,
   Map,
@@ -11,6 +12,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { CURRENCY_CONFIGS, formatBaseMoney, SUPPORTED_CURRENCIES, type CurrencyCode } from "@/engine/currency";
 import type { ClockMode } from "@/engine/types";
 import type { GameMode } from "@/engine/academy";
 import { BrandMark } from "./BrandMark";
@@ -24,6 +26,7 @@ export interface SessionLaunchConfig {
   startingCashCents?: number;
   startCrashCourse: boolean;
   startDeskTour: boolean;
+  currency: CurrencyCode;
 }
 
 interface OnboardingModalProps {
@@ -32,6 +35,7 @@ interface OnboardingModalProps {
   initialClockMode?: ClockMode;
   initialMaxOfflineDaysCap?: number | null;
   initialPaceMultiplier?: 0.5 | 1 | 2;
+  initialCurrency?: CurrencyCode;
   onStart: (config: SessionLaunchConfig) => void;
   onImportSave?: (rawJson: string) => string | null;
   onClose?: () => void;
@@ -63,6 +67,7 @@ export function OnboardingModal({
   initialClockMode = "ACTIVE_ONLY",
   initialMaxOfflineDaysCap = 60,
   initialPaceMultiplier = 1,
+  initialCurrency = "USD",
   onStart,
   onImportSave,
   onClose,
@@ -74,6 +79,7 @@ export function OnboardingModal({
   );
   const [paceMultiplier, setPaceMultiplier] = useState<0.5 | 1 | 2>(initialPaceMultiplier);
   const [startingCashCents, setStartingCashCents] = useState<number | undefined>(undefined);
+  const [currency, setCurrency] = useState<CurrencyCode>(initialCurrency);
   const [includeSandboxTour, setIncludeSandboxTour] = useState<boolean>(isFirstLaunch);
   const [ioStatus, setIoStatus] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -100,6 +106,7 @@ export function OnboardingModal({
       startingCashCents: selectedMode === "SANDBOX" ? startingCashCents : undefined,
       startCrashCourse: selectedMode === "ACADEMY" && !skipCourse,
       startDeskTour: selectedMode === "SANDBOX" ? includeSandboxTour : false,
+      currency,
     });
   };
 
@@ -287,6 +294,41 @@ export function OnboardingModal({
           )}
         </div>
 
+        {/* Display Currency (Both Modes) */}
+        <div className="mt-4 space-y-2 border-t border-white/[0.08] pt-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-[#8B95A5]">
+              <Coins className="h-3.5 w-3.5 text-accent" />
+              Display Currency
+            </div>
+            <span className="font-mono text-[11px] text-[#8B95A5]">
+              {CURRENCY_CONFIGS[currency].name}
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Display currency">
+            {SUPPORTED_CURRENCIES.map((code) => {
+              const cfg = CURRENCY_CONFIGS[code];
+              const active = currency === code;
+              return (
+                <button
+                  key={code}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => setCurrency(code)}
+                  className={`rounded border px-2.5 py-1 font-mono text-[11px] transition-colors ${
+                    active
+                      ? "border-accent bg-accent/15 font-semibold text-accent"
+                      : "border-white/[0.08] bg-surface text-[#8B95A5] hover:text-white"
+                  }`}
+                >
+                  {cfg.symbol} {cfg.code}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {/* Sandbox-Only Customization */}
         {selectedMode === "SANDBOX" && (
           <div className="mt-4 space-y-3 border-t border-white/[0.08] pt-3.5">
@@ -300,7 +342,7 @@ export function OnboardingModal({
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
                   {CAPITAL_OPTIONS.map((opt) => (
                     <button
-                      key={opt.label}
+                      key={opt.value === undefined ? `Random (${formatBaseMoney(800_000, true, currency)}–${formatBaseMoney(1_500_000, true, currency)})` : formatBaseMoney(opt.value, false, currency)}
                       type="button"
                       aria-pressed={startingCashCents === opt.value}
                       onClick={() => setStartingCashCents(opt.value)}

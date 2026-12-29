@@ -1,11 +1,12 @@
 "use client";
 
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
-import { formatBaseMoney } from "@/engine/currency";
+import { formatBaseMoney, type CurrencyCode } from "@/engine/currency";
 import type { CompanyState, FundamentalRedFlag } from "@/engine/types";
 
 interface QuarterlyFilingsProps {
   company: CompanyState;
+  currency?: CurrencyCode;
 }
 
 const FLAG_DESCRIPTIONS: Record<FundamentalRedFlag, { label: string; detail: string }> = {
@@ -39,7 +40,7 @@ const FLAG_DESCRIPTIONS: Record<FundamentalRedFlag, { label: string; detail: str
   },
 };
 
-export function QuarterlyFilings({ company }: QuarterlyFilingsProps) {
+export function QuarterlyFilings({ company, currency = "USD" }: QuarterlyFilingsProps) {
   const reports = [...company.quarterlyReports].reverse().slice(0, 6);
   const latest = reports[0];
 
@@ -110,20 +111,20 @@ export function QuarterlyFilings({ company }: QuarterlyFilingsProps) {
                     Y{r.year} Q{r.quarter}
                   </td>
                   <td className="px-2 py-2.5 text-right text-[#EDF2F7]">
-                    {formatBaseMoney(r.revenueCents, true)}
+                    {formatBaseMoney(r.revenueCents, true, currency)}
                   </td>
                   <td className={`px-2 py-2.5 text-right ${revPos ? "text-gain" : "text-loss"}`}>
                     {revPos ? "+" : ""}
                     {r.revenueGrowthYoYPct.toFixed(1)}%
                   </td>
                   <td className={`px-2 py-2.5 text-right ${profPos ? "text-[#EDF2F7]" : "text-loss"}`}>
-                    {formatBaseMoney(r.netProfitCents, true)}
+                    {formatBaseMoney(r.netProfitCents, true, currency)}
                   </td>
                   <td className="px-2 py-2.5 text-right text-[#A3AEBE]">
-                    {formatBaseMoney(r.cashOnHandCents, true)}
+                    {formatBaseMoney(r.cashOnHandCents, true, currency)}
                   </td>
                   <td className="px-2 py-2.5 text-right text-[#A3AEBE]">
-                    {formatBaseMoney(r.totalDebtCents, true)}
+                    {formatBaseMoney(r.totalDebtCents, true, currency)}
                   </td>
                   <td className={`pl-2 py-2.5 text-right ${highDebt ? "text-warn" : "text-[#EDF2F7]"}`}>
                     {r.debtToEquity.toFixed(2)}
@@ -155,7 +156,7 @@ export function QuarterlyFilings({ company }: QuarterlyFilingsProps) {
                 <div className="flex justify-between">
                   <span className="text-[#8B95A5]">Revenue</span>
                   <span className="font-mono text-[#EDF2F7] tabular-nums">
-                    {formatBaseMoney(r.revenueCents, true)}
+                    {formatBaseMoney(r.revenueCents, true, currency)}
                   </span>
                 </div>
                 <div className="flex justify-between">
@@ -165,13 +166,13 @@ export function QuarterlyFilings({ company }: QuarterlyFilingsProps) {
                       profPos ? "text-[#EDF2F7]" : "text-loss"
                     }`}
                   >
-                    {formatBaseMoney(r.netProfitCents, true)}
+                    {formatBaseMoney(r.netProfitCents, true, currency)}
                   </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-[#8B95A5]">Cash</span>
                   <span className="font-mono text-[#A3AEBE] tabular-nums">
-                    {formatBaseMoney(r.cashOnHandCents, true)}
+                    {formatBaseMoney(r.cashOnHandCents, true, currency)}
                   </span>
                 </div>
                 <div className="flex justify-between">

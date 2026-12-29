@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useMemo, useState } from "react";
-import { formatBaseMoney } from "@/engine/currency";
+import { formatBaseMoney, type CurrencyCode } from "@/engine/currency";
 
 type ChartRange = "30D" | "90D" | "ALL";
 
@@ -9,9 +9,10 @@ interface PriceChartProps {
   ticker: string;
   priceHistory: number[];
   isBankrupt: boolean;
+  currency?: CurrencyCode;
 }
 
-export function PriceChart({ ticker, priceHistory, isBankrupt }: PriceChartProps) {
+export function PriceChart({ ticker, priceHistory, isBankrupt, currency = "USD" }: PriceChartProps) {
   const [range, setRange] = useState<ChartRange>("30D");
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const gradId = useId();
@@ -76,7 +77,7 @@ export function PriceChart({ ticker, priceHistory, isBankrupt }: PriceChartProps
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3 text-xs">
           <span className="font-mono text-[#EDF2F7] tabular-nums">
-            {activePoint ? formatBaseMoney(activePoint.val) : formatBaseMoney(last)}
+            {activePoint ? formatBaseMoney(activePoint.val, false, currency) : formatBaseMoney(last, false, currency)}
           </span>
           <span
             className={`font-mono tabular-nums ${
@@ -181,9 +182,9 @@ export function PriceChart({ ticker, priceHistory, isBankrupt }: PriceChartProps
         </svg>
 
         <div className="mt-1 flex items-center justify-between font-mono text-[11px] text-[#8B95A5] tabular-nums">
-          <span>Low {formatBaseMoney(minVal)}</span>
+          <span>Low {formatBaseMoney(minVal, false, currency)}</span>
           <span>{visiblePoints.length} trading days</span>
-          <span>High {formatBaseMoney(maxVal)}</span>
+          <span>High {formatBaseMoney(maxVal, false, currency)}</span>
         </div>
       </div>
     </div>

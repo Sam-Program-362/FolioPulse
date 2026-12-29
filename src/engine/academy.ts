@@ -1,4 +1,4 @@
-import { formatBaseMoney } from "./currency";
+import { formatBaseMoney, type CurrencyCode } from "./currency";
 import { getPortfolioSummary } from "./portfolio";
 import type { SimulationState } from "./types";
 
@@ -14,6 +14,7 @@ export type AcademyMissionId =
 
 export interface AcademySignals {
   hasInspectedFilings: boolean;
+  currency?: CurrencyCode;
 }
 
 export interface AcademyMissionStatus {
@@ -155,6 +156,7 @@ export function evaluateAcademyProgress(
   const hasTwoSectors = activeSectors.size >= 2;
   const survivedQuarter = sim.currentDay >= 60 && summary.totalNetWorthCents > 0;
   const reached3x = summary.totalNetWorthCents >= graduationTargetCents;
+  const cur: CurrencyCode = signals.currency ?? "USD";
 
   const missions: AcademyMissionStatus[] = [
     {
@@ -201,9 +203,9 @@ export function evaluateAcademyProgress(
       id: "GRADUATE_3X",
       step: 6,
       title: "Academy Graduation (3× Net Worth)",
-      description: `Grow your Total Net Worth to ${formatBaseMoney(graduationTargetCents)} (3× starting capital).`,
+      description: `Grow your Total Net Worth to ${formatBaseMoney(graduationTargetCents, false, cur)} (3× starting capital).`,
       completed: reached3x,
-      progressLabel: `${formatBaseMoney(summary.totalNetWorthCents)} / ${formatBaseMoney(graduationTargetCents)}`,
+      progressLabel: `${formatBaseMoney(summary.totalNetWorthCents, false, cur)} / ${formatBaseMoney(graduationTargetCents, false, cur)}`,
     },
   ];
 
