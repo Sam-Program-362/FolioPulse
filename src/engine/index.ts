@@ -1,0 +1,69 @@
+import { createInitialCompanies } from "./companies";
+import { toBaseCents } from "./currency";
+import { nextInt, normalizeSeed } from "./rng";
+import { DEFAULT_CLOCK_CONFIG } from "./timeEngine";
+import type { ClockConfig, SimulationState } from "./types";
+
+export interface InitSimulationOptions {
+  seed?: number;
+  /** Optional explicit starting cash in cents; if omitted, randomized between $8,000 and $15,000 */
+  startingCashCents?: number;
+  clock?: Partial<Omit<ClockConfig, "lastActiveTimestampMs">>;
+  nowTimestampMs?: number;
+}
+
+export function createInitialSimulation(options: InitSimulationOptions = {}): SimulationState {
+  const seed = normalizeSeed(options.seed ?? 20261229);
+  let rng = seed;
+
+  let startingCashCents: number;
+  if (typeof options.startingCashCents === "number" && Number.isFinite(options.startingCashCents) && options.startingCashCents > 0) {
+    startingCashCents = Math.round(options.startingCashCents);
+  } else {
+    // Randomize starting capital in clean $500 increments between $8,000 and $15,000
+    const step = nextInt(rng, 16, 30);
+    rng = step.nextState;
+    startingCashCents = toBaseCents(step.value * 500);
+  }
+
+  const macroDur = nextInt(rng, 90, 150);
+  rng = macroDur.nextState;
+
+  const universe = createInitialCompanies(rng);
+  rng = universe.rngState;
+
+  const nowMs = options.nowTimestampMs ?? Date.now();
+
+  return {
+    seed,
+    rngState: rng,
+    currentDay: 1,
+    macroPhase: "EXPANSION",
+    macroDaysRemaining: macroDur.value,
+    interestRateBps: 400,
+    companies: universe.companies,
+    companyOrder: universe.companyOrder,
+    portfolio: {
+      startingCashCents,
+      cashCents: startingCashCents,
+      positions: {},
+      transactions: [],
+      lossAutopsies: [],
+      netWorthHistory: [startingCashCents],
+    },
+    clock: {
+      ...DEFAULT_CLOCK_CONFIG,
+      ...options.clock,
+      lastActiveTimestampMs: nowMs,
+    },
+    nextTxSeq: 1,
+  };
+}
+
+export * from "./types";
+export * from "./currency";
+export * from "./rng";
+export * from "./companies";
+export * from "./portfolio";
+export * from "./marketEngine";
+export * from "./timeEngine";
