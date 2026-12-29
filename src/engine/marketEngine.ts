@@ -306,7 +306,7 @@ export function stepTradingDay(state: SimulationState): DayStepResult {
     if (!orig) continue;
 
     if (orig.status === "BANKRUPT") {
-      nextCompanies[ticker] = orig;
+      nextCompanies[ticker] = orig.prevDayPriceCents === 0 ? orig : { ...orig, prevDayPriceCents: 0 };
       continue;
     }
 

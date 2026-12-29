@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyAfkCatchUp,
   buyShares,
+  calculateAfkDays,
   createInitialSimulation,
   getPortfolioSummary,
   sellShares,
@@ -92,6 +93,29 @@ describe("engine edge cases, immutability, dilution, and multi-seed invariants",
     const { state, briefing } = applyAfkCatchUp(sim, skewedPastMs);
     expect(briefing.daysSimulated).toBe(0);
     expect(state.currentDay).toBe(1);
+    expect(state.clock.lastActiveTimestampMs).toBe(startMs);
+  });
+
+  it("guards against NaN elapsedMs, Infinity starting cash, and prototype-key tickers", () => {
+    const nanRes = calculateAfkDays(Number.NaN, {
+      mode: "AFK_LIVING",
+      speed: 1,
+      secondsPerDay: 60,
+      afkDaysPerRealHour: 2.5,
+      maxOfflineDaysCap: 60,
+      autoPauseOnMajorEvent: true,
+      lastActiveTimestampMs: 0,
+    });
+    expect(nanRes.daysToSimulate).toBe(0);
+
+    const sim = createInitialSimulation({
+      seed: 42,
+      startingCashCents: Number.POSITIVE_INFINITY,
+      nowTimestampMs: 1_700_000_000_000,
+    });
+    expect(Number.isFinite(sim.portfolio.startingCashCents)).toBe(true);
+    expect(buyShares(sim, "toString", 1).ok).toBe(false);
+    expect(sellShares(sim, "constructor", 1).ok).toBe(false);
   });
 
   it("computes multi-sector allocation percentages summing accurately across holdings", () => {

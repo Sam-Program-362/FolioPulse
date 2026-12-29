@@ -138,7 +138,7 @@ export function buyShares(
   if (!Number.isInteger(shares) || shares <= 0) {
     return { ok: false, error: "Share quantity must be a positive whole number.", state };
   }
-  const company = state.companies[ticker];
+  const company = Object.hasOwn(state.companies, ticker) ? state.companies[ticker] : undefined;
   if (!company) {
     return { ok: false, error: `Unknown ticker: ${ticker}.`, state };
   }
@@ -154,7 +154,7 @@ export function buyShares(
   const latestReport = company.quarterlyReports[company.quarterlyReports.length - 1];
   const currentFlags: FundamentalRedFlag[] = latestReport ? [...latestReport.redFlags] : [];
 
-  const existing = state.portfolio.positions[ticker];
+  const existing = Object.hasOwn(state.portfolio.positions, ticker) ? state.portfolio.positions[ticker] : undefined;
   const newShares = (existing?.shares ?? 0) + shares;
   const newTotalInvested = (existing?.totalInvestedCents ?? 0) + totalCostCents;
   const newAvgCost = Math.round(newTotalInvested / newShares);
@@ -207,7 +207,7 @@ export function sellShares(
   if (!Number.isInteger(shares) || shares <= 0) {
     return { ok: false, error: "Share quantity must be a positive whole number.", state };
   }
-  const company = state.companies[ticker];
+  const company = Object.hasOwn(state.companies, ticker) ? state.companies[ticker] : undefined;
   if (!company) {
     return { ok: false, error: `Unknown ticker: ${ticker}.`, state };
   }
@@ -215,7 +215,7 @@ export function sellShares(
     return { ok: false, error: `${ticker} is bankrupt and cannot be sold.`, state };
   }
 
-  const existing = state.portfolio.positions[ticker];
+  const existing = Object.hasOwn(state.portfolio.positions, ticker) ? state.portfolio.positions[ticker] : undefined;
   if (!existing || existing.shares < shares) {
     return { ok: false, error: `Not enough ${ticker} shares held to sell ${shares}.`, state };
   }

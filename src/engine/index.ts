@@ -17,7 +17,7 @@ export function createInitialSimulation(options: InitSimulationOptions = {}): Si
   let rng = seed;
 
   let startingCashCents: number;
-  if (typeof options.startingCashCents === "number" && options.startingCashCents > 0) {
+  if (typeof options.startingCashCents === "number" && Number.isFinite(options.startingCashCents) && options.startingCashCents > 0) {
     startingCashCents = Math.round(options.startingCashCents);
   } else {
     // Randomize starting capital in clean $500 increments between $8,000 and $15,000

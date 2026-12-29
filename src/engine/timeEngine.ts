@@ -15,7 +15,7 @@ export function calculateAfkDays(
   elapsedMs: number,
   clock: ClockConfig
 ): { daysToSimulate: number; wasCapped: boolean } {
-  if (clock.mode !== "AFK_LIVING" || elapsedMs <= 0) {
+  if (clock.mode !== "AFK_LIVING" || !Number.isFinite(elapsedMs) || elapsedMs <= 0) {
     return { daysToSimulate: 0, wasCapped: false };
   }
   const elapsedHours = elapsedMs / (1000 * 60 * 60);
@@ -44,7 +44,7 @@ export function applyAfkCatchUp(
       ...state,
       clock: {
         ...state.clock,
-        lastActiveTimestampMs: nowTimestampMs,
+        lastActiveTimestampMs: Math.max(state.clock.lastActiveTimestampMs, nowTimestampMs),
       },
     };
     return {
@@ -109,7 +109,7 @@ export function applyAfkCatchUp(
     ...current,
     clock: {
       ...current.clock,
-      lastActiveTimestampMs: nowTimestampMs,
+      lastActiveTimestampMs: Math.max(state.clock.lastActiveTimestampMs, nowTimestampMs),
     },
   };
 
