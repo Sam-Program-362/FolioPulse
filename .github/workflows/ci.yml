@@ -7,16 +7,45 @@ on:
     branches: [main]
 
 jobs:
-  verify:
+  build_and_test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
-          cache: npm
+          node-version: "20"
+          cache: "npm"
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
       - run: npm run build
+
+      - name: Capture Desktop & Mobile UI Snapshots (Playwright)
+        run: |
+          npm install --no-save playwright@1.49.1
+          npx playwright install chromium
+          npx next start -p 3100 > /tmp/next.log 2>&1 &
+          SRV_PID=$!
+          trap "kill $SRV_PID 2>/dev/null || true" EXIT
+          READY=0
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3100 >/dev/null 2>&1; then
+              READY=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$READY" -ne 1 ]; then
+            echo "Next.js server failed to become ready on port 3100"
+            cat /tmp/next.log
+            exit 1
+          fi
+          CAPTURE_URL=http://127.0.0.1:3100 node scripts/capture-screenshots.mjs
+
+      - name: Upload UI Snapshots Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-snapshots
+          path: ci-screenshots/*.png
+          retention-days: 14

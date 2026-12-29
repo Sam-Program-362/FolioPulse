@@ -1,0 +1,43 @@
+import { chromium } from "playwright";
+import fs from "node:fs";
+import path from "node:path";
+
+const BASE_URL = process.env.CAPTURE_URL || "http://127.0.0.1:3100";
+const OUT_DIR = path.resolve("ci-screenshots");
+fs.mkdirSync(OUT_DIR, { recursive: true });
+
+async function main() {
+  const browser = await chromium.launch();
+  try {
+    // 1. Desktop (1440x900) — Main Terminal + Buy action + Filings Tab
+    const desktop = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await desktop.goto(BASE_URL, { waitUntil: "networkidle" });
+    await desktop.screenshot({ path: path.join(OUT_DIR, "desktop_terminal.png") });
+
+    // Switch to Quarterly Filings tab on HYPR to verify red-flag signals & table layout
+    await desktop.getByRole("button", { name: /HYPR/i }).first().click();
+    await desktop.getByRole("tab", { name: /Quarterly Filings/i }).click();
+    await desktop.waitForTimeout(200);
+    await desktop.screenshot({ path: path.join(OUT_DIR, "desktop_filings.png") });
+    await desktop.close();
+
+    // 2. Mobile (390x844) — Portfolio tab + Desk tab
+    const mobile = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await mobile.goto(BASE_URL, { waitUntil: "networkidle" });
+    await mobile.screenshot({ path: path.join(OUT_DIR, "mobile_portfolio.png") });
+
+    await mobile.getByRole("button", { name: "Desk" }).click();
+    await mobile.waitForTimeout(200);
+    await mobile.screenshot({ path: path.join(OUT_DIR, "mobile_desk.png") });
+    await mobile.close();
+
+    console.log("Captured 4 Playwright screenshots in", OUT_DIR);
+  } finally {
+    await browser.close();
+  }
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
