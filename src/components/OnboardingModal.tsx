@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Activity, Clock, Compass, GraduationCap, Shield, Sliders, X } from "lucide-react";
 import type { ClockMode } from "@/engine/types";
 import type { GameMode } from "@/engine/academy";
@@ -18,6 +18,9 @@ export interface SessionLaunchConfig {
 interface OnboardingModalProps {
   isFirstLaunch: boolean;
   initialMode: GameMode;
+  initialClockMode?: ClockMode;
+  initialMaxOfflineDaysCap?: number | null;
+  initialPaceMultiplier?: 0.5 | 1 | 2;
   onStart: (config: SessionLaunchConfig) => void;
   onClose?: () => void;
 }
@@ -45,14 +48,28 @@ const PACE_OPTIONS: { label: string; value: 0.5 | 1 | 2 }[] = [
 export function OnboardingModal({
   isFirstLaunch,
   initialMode,
+  initialClockMode = "ACTIVE_ONLY",
+  initialMaxOfflineDaysCap = 60,
+  initialPaceMultiplier = 1,
   onStart,
   onClose,
 }: OnboardingModalProps) {
   const [selectedMode, setSelectedMode] = useState<GameMode>(initialMode);
-  const [clockMode, setClockMode] = useState<ClockMode>("ACTIVE_ONLY");
-  const [maxOfflineDaysCap, setMaxOfflineDaysCap] = useState<number | null>(60);
-  const [paceMultiplier, setPaceMultiplier] = useState<0.5 | 1 | 2>(1);
+  const [clockMode, setClockMode] = useState<ClockMode>(initialClockMode);
+  const [maxOfflineDaysCap, setMaxOfflineDaysCap] = useState<number | null>(
+    initialMaxOfflineDaysCap
+  );
+  const [paceMultiplier, setPaceMultiplier] = useState<0.5 | 1 | 2>(initialPaceMultiplier);
   const [startingCashCents, setStartingCashCents] = useState<number | undefined>(undefined);
+
+  useEffect(() => {
+    if (isFirstLaunch || !onClose) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isFirstLaunch, onClose]);
 
   const handleLaunch = (skipCourse = false) => {
     onStart({

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2 } from "lucide-react";
 import { CRASH_COURSE_LESSONS } from "@/engine/academy";
 
@@ -13,6 +13,14 @@ export function CrashCourseModal({ onComplete, onSkip }: CrashCourseModalProps) 
   const [stepIdx, setStepIdx] = useState(0);
   const lesson = CRASH_COURSE_LESSONS[stepIdx];
   const isLast = stepIdx === CRASH_COURSE_LESSONS.length - 1;
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onSkip();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onSkip]);
 
   return (
     <div

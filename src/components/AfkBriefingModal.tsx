@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { AlertTriangle, Clock, Shield, TrendingDown, TrendingUp } from "lucide-react";
 import { formatBaseMoney } from "@/engine/currency";
 import type { AfkBriefing } from "@/engine/types";
@@ -11,6 +12,14 @@ interface AfkBriefingModalProps {
 
 export function AfkBriefingModal({ briefing, onDismiss }: AfkBriefingModalProps) {
   const positive = briefing.netWorthDeltaCents >= 0;
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onDismiss();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onDismiss]);
 
   return (
     <div

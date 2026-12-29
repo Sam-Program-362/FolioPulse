@@ -136,7 +136,7 @@ export function TerminalApp() {
         setSim(stamped);
       } else if (document.visibilityState === "visible") {
         const curr = simRef.current;
-        if (curr.clock.mode === "AFK_LIVING" && onboardingPhase === "DONE") {
+        if (curr.clock.mode === "AFK_LIVING" && onboardingPhase === "DONE" && afkBriefing === null) {
           const { state: caughtUp, briefing } = applyAfkCatchUp(curr, Date.now());
           simRef.current = caughtUp;
           setSim(caughtUp);
@@ -149,7 +149,7 @@ export function TerminalApp() {
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => document.removeEventListener("visibilitychange", onVisibilityChange);
-  }, [onboardingPhase]);
+  }, [onboardingPhase, afkBriefing]);
 
   const summary = useMemo(() => getPortfolioSummary(sim), [sim]);
   const academyProgress = useMemo(
@@ -284,23 +284,21 @@ export function TerminalApp() {
       <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-canvas/95 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-2 px-3 sm:gap-3 sm:px-4 lg:px-6">
           <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-accent/15 text-accent">
-              <Activity className="h-4 w-4" strokeWidth={2.2} />
-            </div>
-            <span className="truncate text-sm font-semibold tracking-tight text-white sm:text-base">
-              FolioPulse
-            </span>
             <button
               type="button"
               onClick={() => {
                 setSpeed(0);
                 setOnboardingPhase("MODE_SELECT");
               }}
-              aria-label="Session settings and mode"
-              title="Switch mode or start a new session"
-              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded border border-white/[0.08] bg-surface text-[#9AA5B4] hover:text-white md:hidden"
+              title="Switch mode or open session settings"
+              className="flex shrink-0 items-center gap-2 text-left"
             >
-              <Sliders className="h-3.5 w-3.5" />
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-accent/15 text-accent">
+                <Activity className="h-4 w-4" strokeWidth={2.2} />
+              </span>
+              <span className="whitespace-nowrap text-sm font-semibold tracking-tight text-white sm:text-base">
+                FolioPulse
+              </span>
             </button>
             <button
               type="button"
@@ -805,6 +803,9 @@ export function TerminalApp() {
         <OnboardingModal
           isFirstLaunch={isFirstLaunch}
           initialMode={gameMode}
+          initialClockMode={sim.clock.mode}
+          initialMaxOfflineDaysCap={sim.clock.maxOfflineDaysCap}
+          initialPaceMultiplier={paceMultiplier}
           onStart={handleLaunchSession}
           onClose={isFirstLaunch ? undefined : () => setOnboardingPhase("DONE")}
         />

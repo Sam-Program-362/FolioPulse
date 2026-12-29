@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowRight, Compass, MapPin } from "lucide-react";
 import { DESK_TOUR_STEPS } from "@/engine/academy";
 
@@ -12,6 +12,14 @@ export function DeskTourModal({ onFinish }: DeskTourModalProps) {
   const [idx, setIdx] = useState(0);
   const current = DESK_TOUR_STEPS[idx];
   const isLast = idx === DESK_TOUR_STEPS.length - 1;
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onFinish();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onFinish]);
 
   return (
     <div
