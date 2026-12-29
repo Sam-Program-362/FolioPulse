@@ -78,3 +78,4 @@ export * from "./portfolio";
 export * from "./marketEngine";
 export * from "./timeEngine";
 export * from "./infoWarfare";
+export * from "./academy";
