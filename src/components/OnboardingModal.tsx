@@ -2,12 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
-  CheckCircle2,
   Clock,
   Compass,
-  Download,
   GraduationCap,
-  HardDrive,
+  Map,
   Shield,
   Sliders,
   Upload,
@@ -25,6 +23,7 @@ export interface SessionLaunchConfig {
   /** undefined = random $8,000-$15,000 */
   startingCashCents?: number;
   startCrashCourse: boolean;
+  startDeskTour: boolean;
 }
 
 interface OnboardingModalProps {
@@ -33,9 +32,7 @@ interface OnboardingModalProps {
   initialClockMode?: ClockMode;
   initialMaxOfflineDaysCap?: number | null;
   initialPaceMultiplier?: 0.5 | 1 | 2;
-  lastSavedAtMs?: number | null;
   onStart: (config: SessionLaunchConfig) => void;
-  onExportSave?: () => void;
   onImportSave?: (rawJson: string) => string | null;
   onClose?: () => void;
 }
@@ -66,9 +63,7 @@ export function OnboardingModal({
   initialClockMode = "ACTIVE_ONLY",
   initialMaxOfflineDaysCap = 60,
   initialPaceMultiplier = 1,
-  lastSavedAtMs = null,
   onStart,
-  onExportSave,
   onImportSave,
   onClose,
 }: OnboardingModalProps) {
@@ -79,8 +74,13 @@ export function OnboardingModal({
   );
   const [paceMultiplier, setPaceMultiplier] = useState<0.5 | 1 | 2>(initialPaceMultiplier);
   const [startingCashCents, setStartingCashCents] = useState<number | undefined>(undefined);
+  const [includeSandboxTour, setIncludeSandboxTour] = useState<boolean>(isFirstLaunch);
   const [ioStatus, setIoStatus] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setSelectedMode(initialMode);
+  }, [initialMode]);
 
   useEffect(() => {
     if (isFirstLaunch || !onClose) return;
@@ -99,13 +99,8 @@ export function OnboardingModal({
       paceMultiplier: selectedMode === "SANDBOX" ? paceMultiplier : 1,
       startingCashCents: selectedMode === "SANDBOX" ? startingCashCents : undefined,
       startCrashCourse: selectedMode === "ACADEMY" && !skipCourse,
+      startDeskTour: selectedMode === "SANDBOX" ? includeSandboxTour : false,
     });
-  };
-
-  const handleExportClick = () => {
-    if (!onExportSave) return;
-    onExportSave();
-    setIoStatus({ kind: "ok", text: "Exported .json save backup to your device." });
   };
 
   const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -131,24 +126,24 @@ export function OnboardingModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="onboarding-title"
     >
-      <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-lg border border-white/[0.1] bg-[#0F141D] p-5 shadow-2xl sm:p-6">
+      <div className="max-h-[calc(100dvh-2rem)] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-lg border border-white/[0.1] bg-[#0F141D] p-4 shadow-2xl sm:p-6">
         {/* Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-white/[0.08] pb-4">
+        <div className="flex items-start justify-between gap-3 border-b border-white/[0.08] pb-3.5">
           <div>
             <div className="flex items-center gap-2">
-              <BrandMark className="h-7 w-7 shrink-0" />
+              <BrandMark className="h-6 w-6 shrink-0 sm:h-7 sm:w-7" />
               <span className="text-sm font-semibold tracking-tight text-white">FolioPulse</span>
             </div>
             <h2
               id="onboarding-title"
-              className="mt-2 text-lg font-semibold tracking-tight text-white sm:text-xl"
+              className="mt-1.5 text-base font-semibold tracking-tight text-white sm:text-xl"
             >
-              {isFirstLaunch ? "Choose How You Want to Play" : "New Session & Market Settings"}
+              {isFirstLaunch ? "Choose How You Want to Play" : "Start New Session"}
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-[#9AA5B4]">
               A fictional fundamental-investing simulator. Research filings, filter out Paid PR and
@@ -160,7 +155,7 @@ export function OnboardingModal({
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close settings"
+              aria-label="Close session setup"
               className="rounded p-1.5 text-[#8B95A5] hover:bg-surface hover:text-white"
             >
               <X className="h-4 w-4" />
@@ -170,7 +165,7 @@ export function OnboardingModal({
 
         {/* Mode Comparison: Academy vs Sandbox */}
         <div
-          className="mt-4 grid gap-3 sm:grid-cols-2"
+          className="mt-3.5 grid gap-2.5 sm:mt-4 sm:grid-cols-2 sm:gap-3"
           role="radiogroup"
           aria-label="Game mode selection"
         >
@@ -179,7 +174,7 @@ export function OnboardingModal({
             role="radio"
             aria-checked={selectedMode === "ACADEMY"}
             onClick={() => setSelectedMode("ACADEMY")}
-            className={`rounded-md border p-4 text-left transition-colors ${
+            className={`rounded-md border p-3.5 text-left transition-colors sm:p-4 ${
               selectedMode === "ACADEMY"
                 ? "border-accent bg-accent/10"
                 : "border-white/[0.08] bg-surface/60 hover:border-white/20"
@@ -194,7 +189,7 @@ export function OnboardingModal({
                 Recommended
               </span>
             </div>
-            <p className="mt-2 text-xs leading-relaxed text-[#B4BECC]">
+            <p className="mt-1.5 text-xs leading-relaxed text-[#B4BECC]">
               Best if you&apos;re new to investing. Includes a skippable 4-card crash course, a
               guided desk tour, progressive missions, and Loss Autopsies culminating in a{" "}
               <span className="font-mono text-white">3× Net Worth</span> graduation goal.
@@ -206,7 +201,7 @@ export function OnboardingModal({
             role="radio"
             aria-checked={selectedMode === "SANDBOX"}
             onClick={() => setSelectedMode("SANDBOX")}
-            className={`rounded-md border p-4 text-left transition-colors ${
+            className={`rounded-md border p-3.5 text-left transition-colors sm:p-4 ${
               selectedMode === "SANDBOX"
                 ? "border-accent bg-accent/10"
                 : "border-white/[0.08] bg-surface/60 hover:border-white/20"
@@ -219,7 +214,7 @@ export function OnboardingModal({
               </span>
               <span className="font-mono text-[10px] text-[#8B95A5]">Open-Ended</span>
             </div>
-            <p className="mt-2 text-xs leading-relaxed text-[#B4BECC]">
+            <p className="mt-1.5 text-xs leading-relaxed text-[#B4BECC]">
               Pure open-ended market with zero missions or guardrails. Customize your starting
               capital, time pace, and offline AFK rules freely.
             </p>
@@ -227,17 +222,17 @@ export function OnboardingModal({
         </div>
 
         {/* Time Cycle Preference (Both Modes) */}
-        <div className="mt-5 space-y-3 border-t border-white/[0.08] pt-4">
+        <div className="mt-4 space-y-2.5 border-t border-white/[0.08] pt-3.5">
           <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-[#8B95A5]">
             <Clock className="h-3.5 w-3.5 text-accent" />
             Market Clock Behavior
           </div>
-          <div className="grid gap-2.5 sm:grid-cols-2" role="group" aria-label="Clock behavior">
+          <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label="Clock behavior">
             <button
               type="button"
               aria-pressed={clockMode === "ACTIVE_ONLY"}
               onClick={() => setClockMode("ACTIVE_ONLY")}
-              className={`rounded-md border px-3.5 py-2.5 text-left text-xs transition-colors ${
+              className={`rounded-md border px-3 py-2 text-left text-xs transition-colors ${
                 clockMode === "ACTIVE_ONLY"
                   ? "border-accent/60 bg-elevated text-white"
                   : "border-white/[0.08] bg-surface/50 text-[#9AA5B4] hover:text-white"
@@ -252,7 +247,7 @@ export function OnboardingModal({
               type="button"
               aria-pressed={clockMode === "AFK_LIVING"}
               onClick={() => setClockMode("AFK_LIVING")}
-              className={`rounded-md border px-3.5 py-2.5 text-left text-xs transition-colors ${
+              className={`rounded-md border px-3 py-2 text-left text-xs transition-colors ${
                 clockMode === "AFK_LIVING"
                   ? "border-accent/60 bg-elevated text-white"
                   : "border-white/[0.08] bg-surface/50 text-[#9AA5B4] hover:text-white"
@@ -266,7 +261,7 @@ export function OnboardingModal({
           </div>
 
           {clockMode === "AFK_LIVING" && (
-            <div className="rounded-md border border-white/[0.07] bg-surface/60 p-3">
+            <div className="rounded-md border border-white/[0.07] bg-surface/60 p-2.5">
               <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#C2CBD8]">
                 <Shield className="h-3.5 w-3.5 text-accent" />
                 Max Offline Cap (protects your portfolio if you leave for days)
@@ -294,7 +289,7 @@ export function OnboardingModal({
 
         {/* Sandbox-Only Customization */}
         {selectedMode === "SANDBOX" && (
-          <div className="mt-4 space-y-3 border-t border-white/[0.08] pt-4">
+          <div className="mt-4 space-y-3 border-t border-white/[0.08] pt-3.5">
             <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-[#8B95A5]">
               <Sliders className="h-3.5 w-3.5 text-accent" />
               Sandbox Customization
@@ -341,59 +336,44 @@ export function OnboardingModal({
                 </div>
               </div>
             </div>
+
+            <label className="flex cursor-pointer items-center gap-2 rounded-md border border-white/[0.07] bg-surface/50 px-3 py-2 text-xs text-[#C2CBD8]">
+              <input
+                type="checkbox"
+                checked={includeSandboxTour}
+                onChange={(e) => setIncludeSandboxTour(e.target.checked)}
+                className="h-3.5 w-3.5 rounded border-white/20 bg-canvas accent-[#38BDF8]"
+              />
+              <Map className="h-3.5 w-3.5 shrink-0 text-accent" />
+              <span>Show quick 4-step interface tour on launch (skippable anytime)</span>
+            </label>
           </div>
         )}
 
-        {/* Local-First Save Data Backup (Export / Import JSON) */}
-        {(onExportSave || onImportSave) && (
-          <div className="mt-4 space-y-2.5 border-t border-white/[0.08] pt-4">
+        {/* First-Launch Save Restore */}
+        {isFirstLaunch && onImportSave && (
+          <div className="mt-4 space-y-2 border-t border-white/[0.08] pt-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-[#8B95A5]">
-                <HardDrive className="h-3.5 w-3.5 text-accent" />
-                Local Save Data (On-Device)
-              </div>
-              {lastSavedAtMs && (
-                <span className="inline-flex items-center gap-1 font-mono text-[11px] text-gain">
-                  <CheckCircle2 className="h-3 w-3" />
-                  Auto-saved locally
-                </span>
-              )}
+              <span className="text-xs text-[#8B95A5]">
+                Returning from another device?
+              </span>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="application/json,.json"
+                onChange={handleFileSelected}
+                className="hidden"
+                aria-label="Import FolioPulse JSON save file"
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.1] bg-surface px-3 py-1.5 text-xs text-[#EDF2F7] transition-colors hover:bg-elevated"
+              >
+                <Upload className="h-3.5 w-3.5 text-accent" />
+                Import Save (.json)
+              </button>
             </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {!isFirstLaunch && onExportSave && (
-                <button
-                  type="button"
-                  onClick={handleExportClick}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.1] bg-surface px-3 py-1.5 text-xs text-[#EDF2F7] transition-colors hover:bg-elevated"
-                >
-                  <Download className="h-3.5 w-3.5 text-accent" />
-                  Export Save (.json)
-                </button>
-              )}
-
-              {onImportSave && (
-                <>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="application/json,.json"
-                    onChange={handleFileSelected}
-                    className="hidden"
-                    aria-label="Import FolioPulse JSON save file"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.1] bg-surface px-3 py-1.5 text-xs text-[#EDF2F7] transition-colors hover:bg-elevated"
-                  >
-                    <Upload className="h-3.5 w-3.5 text-accent" />
-                    Import Save (.json)
-                  </button>
-                </>
-              )}
-            </div>
-
             {ioStatus && (
               <p
                 role="status"
@@ -406,7 +386,7 @@ export function OnboardingModal({
         )}
 
         {/* Primary Actions */}
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.08] pt-4">
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.08] pt-3.5">
           {selectedMode === "ACADEMY" ? (
             <button
               type="button"
@@ -417,7 +397,7 @@ export function OnboardingModal({
             </button>
           ) : (
             <span className="text-[11px] text-[#8B95A5]">
-              You can switch modes anytime from the top bar.
+              You can switch modes or replay the tour anytime in Settings.
             </span>
           )}
 
