@@ -4,7 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   Briefcase,
+  Clock,
+  Compass,
   FastForward,
+  Sliders,
   FileText,
   Globe,
   GraduationCap,
@@ -16,8 +19,10 @@ import {
   TrendingUp,
 } from "lucide-react";
 import {
+  applyAfkCatchUp,
   buyShares,
   createInitialSimulation,
+  evaluateAcademyProgress,
   formatBaseMoney,
   getCalendarDate,
   getPortfolioSummary,
@@ -25,11 +30,17 @@ import {
   sellShares,
   stepTradingDay,
 } from "@/engine";
-import type { ClockSpeed, MacroPhase, SectorId, SimulationState } from "@/engine/types";
+import type { GameMode } from "@/engine/academy";
+import type { AfkBriefing, ClockSpeed, MacroPhase, SectorId, SimulationState } from "@/engine/types";
 import { PortfolioView } from "./PortfolioView";
 import { PriceChart } from "./PriceChart";
 import { QuarterlyFilings } from "./QuarterlyFilings";
 import { TradePanel } from "./TradePanel";
+import { AcademyMissionBar } from "./AcademyMissionBar";
+import { AfkBriefingModal } from "./AfkBriefingModal";
+import { CrashCourseModal } from "./CrashCourseModal";
+import { DeskTourModal } from "./DeskTourModal";
+import { OnboardingModal, type SessionLaunchConfig } from "./OnboardingModal";
 import { WireBrowser } from "./WireBrowser";
 
 type MobileTab = "portfolio" | "market" | "desk" | "wire";
@@ -85,6 +96,14 @@ export function TerminalApp() {
   const [sectorFilter, setSectorFilter] = useState<"ALL" | SectorId>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [speed, setSpeed] = useState<ClockSpeed>(0);
+  const [gameMode, setGameMode] = useState<GameMode>("ACADEMY");
+  const [paceMultiplier, setPaceMultiplier] = useState<0.5 | 1 | 2>(1);
+  const [onboardingPhase, setOnboardingPhase] = useState<
+    "MODE_SELECT" | "CRASH_COURSE" | "DESK_TOUR" | "DONE"
+  >("MODE_SELECT");
+  const [isFirstLaunch, setIsFirstLaunch] = useState<boolean>(true);
+  const [hasInspectedFilings, setHasInspectedFilings] = useState<boolean>(false);
+  const [afkBriefing, setAfkBriefing] = useState<AfkBriefing | null>(null);
 
 
   const advanceOneDay = useCallback(() => {
@@ -99,13 +118,79 @@ export function TerminalApp() {
   }, []);
 
   useEffect(() => {
-    if (speed === 0) return;
-    const ms = SPEED_INTERVAL_MS[speed];
+    if (speed === 0 || onboardingPhase !== "DONE" || afkBriefing !== null) return;
+    const ms = Math.round(SPEED_INTERVAL_MS[speed] / paceMultiplier);
     const timer = window.setInterval(advanceOneDay, ms);
     return () => window.clearInterval(timer);
-  }, [speed, advanceOneDay]);
+  }, [speed, paceMultiplier, onboardingPhase, afkBriefing, advanceOneDay]);
+
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        const curr = simRef.current;
+        const stamped: SimulationState = {
+          ...curr,
+          clock: { ...curr.clock, lastActiveTimestampMs: Date.now() },
+        };
+        simRef.current = stamped;
+        setSim(stamped);
+      } else if (document.visibilityState === "visible") {
+        const curr = simRef.current;
+        if (curr.clock.mode === "AFK_LIVING" && onboardingPhase === "DONE" && afkBriefing === null) {
+          const { state: caughtUp, briefing } = applyAfkCatchUp(curr, Date.now());
+          simRef.current = caughtUp;
+          setSim(caughtUp);
+          if (briefing.daysSimulated > 0) {
+            setSpeed(0);
+            setAfkBriefing(briefing);
+          }
+        }
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, [onboardingPhase, afkBriefing]);
 
   const summary = useMemo(() => getPortfolioSummary(sim), [sim]);
+  const academyProgress = useMemo(
+    () => evaluateAcademyProgress(sim, { hasInspectedFilings }),
+    [sim, hasInspectedFilings]
+  );
+
+  const handleLaunchSession = useCallback((config: SessionLaunchConfig) => {
+    const nextSim = createInitialSimulation({
+      seed: isFirstLaunch ? 20261229 : ((Date.now() & 0x7fffffff) || 20261229),
+      startingCashCents: config.startingCashCents,
+      clock: {
+        mode: config.clockMode,
+        maxOfflineDaysCap: config.maxOfflineDaysCap,
+      },
+      nowTimestampMs: Date.now(),
+    });
+    simRef.current = nextSim;
+    setSim(nextSim);
+    setGameMode(config.mode);
+    setPaceMultiplier(config.paceMultiplier);
+    setSelectedTicker("VLTG");
+    setDeskTab("trade");
+    setSpeed(0);
+    setHasInspectedFilings(false);
+    setAfkBriefing(null);
+    setIsFirstLaunch(false);
+    setOnboardingPhase(config.startCrashCourse ? "CRASH_COURSE" : "DONE");
+  }, [isFirstLaunch]);
+
+  const handleSimulateAfk = useCallback(() => {
+    const curr = simRef.current;
+    const simulatedNow = curr.clock.lastActiveTimestampMs + 12 * 60 * 60 * 1000;
+    const { state: caughtUp, briefing } = applyAfkCatchUp(curr, simulatedNow);
+    simRef.current = caughtUp;
+    setSim(caughtUp);
+    if (briefing.daysSimulated > 0) {
+      setSpeed(0);
+      setAfkBriefing(briefing);
+    }
+  }, []);
   const cal = useMemo(() => getCalendarDate(sim.currentDay), [sim.currentDay]);
   const activeCompany = sim.companies[selectedTicker] ?? sim.companies[sim.companyOrder[0]];
   const latestReport = activeCompany.quarterlyReports[activeCompany.quarterlyReports.length - 1];
@@ -155,10 +240,17 @@ export function TerminalApp() {
     return null;
   }, []);
 
+  const openDeskTab = (tab: DeskSubTab) => {
+    setDeskTab(tab);
+    if (tab === "filings") {
+      setHasInspectedFilings(true);
+    }
+  };
+
   const selectCompany = (ticker: string, openFilings = false) => {
     setSelectedTicker(ticker);
     if (openFilings) {
-      setDeskTab("filings");
+      openDeskTab("filings");
     }
     setMobileTab("desk");
   };
@@ -167,21 +259,21 @@ export function TerminalApp() {
     if (e.key === "ArrowRight") {
       e.preventDefault();
       const next = DESK_TABS[(idx + 1) % DESK_TABS.length];
-      setDeskTab(next.id);
+      openDeskTab(next.id);
       document.getElementById(`desk-tab-${next.id}`)?.focus();
     } else if (e.key === "ArrowLeft") {
       e.preventDefault();
       const prevTab = DESK_TABS[(idx - 1 + DESK_TABS.length) % DESK_TABS.length];
-      setDeskTab(prevTab.id);
+      openDeskTab(prevTab.id);
       document.getElementById(`desk-tab-${prevTab.id}`)?.focus();
     } else if (e.key === "Home") {
       e.preventDefault();
-      setDeskTab(DESK_TABS[0].id);
+      openDeskTab(DESK_TABS[0].id);
       document.getElementById(`desk-tab-${DESK_TABS[0].id}`)?.focus();
     } else if (e.key === "End") {
       e.preventDefault();
       const last = DESK_TABS[DESK_TABS.length - 1];
-      setDeskTab(last.id);
+      openDeskTab(last.id);
       document.getElementById(`desk-tab-${last.id}`)?.focus();
     }
   };
@@ -192,16 +284,39 @@ export function TerminalApp() {
       <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-canvas/95 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-2 px-3 sm:gap-3 sm:px-4 lg:px-6">
           <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-accent/15 text-accent">
-              <Activity className="h-4 w-4" strokeWidth={2.2} />
-            </div>
-            <span className="truncate text-sm font-semibold tracking-tight text-white sm:text-base">
-              FolioPulse
-            </span>
-            <span className="hidden items-center gap-1.5 border-l border-white/[0.08] pl-3 text-xs text-[#8B95A5] md:inline-flex">
-              <GraduationCap className="h-3.5 w-3.5 text-accent" />
-              Academy Mode
-            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setSpeed(0);
+                setOnboardingPhase("MODE_SELECT");
+              }}
+              title="Switch mode or open session settings"
+              className="flex shrink-0 items-center gap-2 text-left"
+            >
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-accent/15 text-accent">
+                <Activity className="h-4 w-4" strokeWidth={2.2} />
+              </span>
+              <span className="whitespace-nowrap text-sm font-semibold tracking-tight text-white sm:text-base">
+                FolioPulse
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSpeed(0);
+                setOnboardingPhase("MODE_SELECT");
+              }}
+              title="Switch mode or start a new session"
+              className="hidden items-center gap-1.5 border-l border-white/[0.08] pl-3 text-xs text-[#9AA5B4] transition-colors hover:text-white md:inline-flex"
+            >
+              {gameMode === "ACADEMY" ? (
+                <GraduationCap className="h-3.5 w-3.5 text-accent" />
+              ) : (
+                <Compass className="h-3.5 w-3.5 text-accent" />
+              )}
+              <span>{gameMode === "ACADEMY" ? "Academy Mode" : "Sandbox Mode"}</span>
+              <Sliders className="h-3 w-3 text-[#8B95A5]" />
+            </button>
             <span className="hidden items-center gap-1.5 border-l border-white/[0.08] pl-3 text-xs lg:inline-flex">
               <span className="text-[#8B95A5]">Macro:</span>
               <span className={`font-medium ${MACRO_LABELS[sim.macroPhase].tone}`}>
@@ -270,9 +385,25 @@ export function TerminalApp() {
               <StepForward className="h-3 w-3 text-accent" />
               <span>+1d</span>
             </button>
+
+            {sim.clock.mode === "AFK_LIVING" && (
+              <button
+                type="button"
+                onClick={handleSimulateAfk}
+                title="Simulate 12 hours away in Living Market (AFK) mode"
+                className="hidden shrink-0 items-center gap-1 rounded-md border border-accent/35 bg-accent/10 px-2 py-1.5 font-mono text-[11px] text-accent transition-colors hover:bg-accent/20 sm:inline-flex"
+              >
+                <Clock className="h-3 w-3" />
+                <span>+12h AFK</span>
+              </button>
+            )}
           </div>
         </div>
       </header>
+
+      {gameMode === "ACADEMY" && onboardingPhase === "DONE" && (
+        <AcademyMissionBar progress={academyProgress} />
+      )}
 
       {/* Main Responsive Workspace */}
       <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col pb-20 lg:grid lg:grid-cols-12 lg:pb-0">
@@ -572,7 +703,7 @@ export function TerminalApp() {
                     tabIndex={active ? 0 : -1}
                     aria-selected={active}
                     aria-controls={`desk-panel-${tab.id}`}
-                    onClick={() => setDeskTab(tab.id)}
+                    onClick={() => openDeskTab(tab.id)}
                     onKeyDown={(e) => handleDeskTabKeyDown(e, idx)}
                     className={`border-b-2 pb-2 text-xs font-medium transition-colors ${
                       active
@@ -666,6 +797,31 @@ export function TerminalApp() {
           })}
         </div>
       </nav>
+
+      {/* Phase 4 Modals & Guided Overlays */}
+      {onboardingPhase === "MODE_SELECT" && (
+        <OnboardingModal
+          isFirstLaunch={isFirstLaunch}
+          initialMode={gameMode}
+          initialClockMode={sim.clock.mode}
+          initialMaxOfflineDaysCap={sim.clock.maxOfflineDaysCap}
+          initialPaceMultiplier={paceMultiplier}
+          onStart={handleLaunchSession}
+          onClose={isFirstLaunch ? undefined : () => setOnboardingPhase("DONE")}
+        />
+      )}
+      {onboardingPhase === "CRASH_COURSE" && (
+        <CrashCourseModal
+          onComplete={() => setOnboardingPhase("DESK_TOUR")}
+          onSkip={() => setOnboardingPhase("DESK_TOUR")}
+        />
+      )}
+      {onboardingPhase === "DESK_TOUR" && (
+        <DeskTourModal onFinish={() => setOnboardingPhase("DONE")} />
+      )}
+      {afkBriefing && (
+        <AfkBriefingModal briefing={afkBriefing} onDismiss={() => setAfkBriefing(null)} />
+      )}
     </div>
   );
 }
