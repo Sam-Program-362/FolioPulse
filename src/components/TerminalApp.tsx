@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   Briefcase,
-  ChevronRight,
   FastForward,
   FileText,
   Globe,
@@ -31,17 +30,10 @@ import { PortfolioView } from "./PortfolioView";
 import { PriceChart } from "./PriceChart";
 import { QuarterlyFilings } from "./QuarterlyFilings";
 import { TradePanel } from "./TradePanel";
+import { WireBrowser } from "./WireBrowser";
 
 type MobileTab = "portfolio" | "market" | "desk" | "wire";
 type DeskSubTab = "trade" | "filings" | "portfolio";
-
-interface FeedEvent {
-  id: string;
-  day: number;
-  kind: "EARNINGS" | "DIVIDEND" | "MACRO" | "BANKRUPTCY" | "SYSTEM";
-  headline: string;
-  ticker?: string;
-}
 
 const MACRO_LABELS: Record<MacroPhase, { label: string; tone: string }> = {
   EXPANSION: { label: "Expansion", tone: "text-gain" },
@@ -93,38 +85,7 @@ export function TerminalApp() {
   const [sectorFilter, setSectorFilter] = useState<"ALL" | SectorId>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [speed, setSpeed] = useState<ClockSpeed>(0);
-  const [feed, setFeed] = useState<FeedEvent[]>([
-    {
-      id: "init-1",
-      day: 1,
-      kind: "SYSTEM",
-      headline:
-        "Market open. Inspect quarterly filings before buying—short-term buzz often hides balance-sheet risk.",
-    },
-    {
-      id: "init-2",
-      day: 1,
-      kind: "EARNINGS",
-      ticker: "VLTG",
-      headline:
-        "VoltGrid Storage (VLTG) enters Year 1 with +20% YoY revenue growth and 0.25x debt-to-equity.",
-    },
-    {
-      id: "init-3",
-      day: 1,
-      kind: "EARNINGS",
-      ticker: "HYPR",
-      headline:
-        "HyperNova AI Cloud (HYPR) filings flag 2.98x leverage and negative operating cash flow despite heavy buzz.",
-    },
-    {
-      id: "init-4",
-      day: 1,
-      kind: "MACRO",
-      headline:
-        "Macro baseline: Expansion regime with 4.00% base lending rate across all 6 market sectors.",
-    },
-  ]);
+
 
   const advanceOneDay = useCallback(() => {
     const prev = simRef.current;
@@ -132,56 +93,8 @@ export function TerminalApp() {
     simRef.current = res.state;
     setSim(res.state);
 
-    const nextEvents: FeedEvent[] = [];
-
-    if (res.macroChangedTo) {
-      nextEvents.push({
-        id: `macro-${res.state.currentDay}`,
-        day: res.state.currentDay,
-        kind: "MACRO",
-        headline: `Economy shifted into ${MACRO_LABELS[res.macroChangedTo].label} (base rate ${(
-          res.state.interestRateBps / 100
-        ).toFixed(2)}%).`,
-      });
-    }
-
-    if (res.bankruptTickers.length > 0) {
-      for (const t of res.bankruptTickers) {
-        const co = res.state.companies[t];
-        nextEvents.push({
-          id: `bk-${res.state.currentDay}-${t}`,
-          day: res.state.currentDay,
-          kind: "BANKRUPTCY",
-          ticker: t,
-          headline: `${co?.name ?? t} (${t}) filed for bankruptcy; shares wiped out.`,
-        });
-      }
-      if (prev.clock.autoPauseOnMajorEvent) {
-        setSpeed(0);
-      }
-    }
-
-    if (res.dividendsPaidCents > 0) {
-      nextEvents.push({
-        id: `div-${res.state.currentDay}`,
-        day: res.state.currentDay,
-        kind: "DIVIDEND",
-        headline: `Quarterly dividends credited: +${formatBaseMoney(res.dividendsPaidCents)} cash.`,
-      });
-    }
-
-    if (res.earningsPublishedTickers.length > 0) {
-      const cal = getCalendarDate(res.state.currentDay);
-      nextEvents.push({
-        id: `earn-${res.state.currentDay}`,
-        day: res.state.currentDay,
-        kind: "EARNINGS",
-        headline: `Year ${cal.year} Q${cal.quarter} filings published for ${res.earningsPublishedTickers.length} companies.`,
-      });
-    }
-
-    if (nextEvents.length > 0) {
-      setFeed((curr) => [...nextEvents, ...curr].slice(0, 30));
+    if (res.bankruptTickers.length > 0 && prev.clock.autoPauseOnMajorEvent) {
+      setSpeed(0);
     }
   }, []);
 
@@ -238,26 +151,15 @@ export function TerminalApp() {
     }
     simRef.current = res.state;
     setSim(res.state);
-    if (res.autopsy) {
-      const autopsy = res.autopsy;
-      setFeed((curr) =>
-        [
-          {
-            id: autopsy.id,
-            day: prev.currentDay,
-            kind: "SYSTEM" as const,
-            ticker,
-            headline: `Loss Autopsy ready for ${ticker} — open Portfolio tab to review missed signals.`,
-          },
-          ...curr,
-        ].slice(0, 30)
-      );
-    }
+
     return null;
   }, []);
 
-  const selectCompany = (ticker: string) => {
+  const selectCompany = (ticker: string, openFilings = false) => {
     setSelectedTicker(ticker);
+    if (openFilings) {
+      setDeskTab("filings");
+    }
     setMobileTab("desk");
   };
 
@@ -679,6 +581,11 @@ export function TerminalApp() {
                     }`}
                   >
                     {tab.label}
+                    {tab.id === "portfolio" && sim.portfolio.lossAutopsies.length > 0 && (
+                      <span className="ml-1.5 rounded bg-warn/20 px-1.5 py-0.5 font-mono text-[10px] text-warn">
+                        {sim.portfolio.lossAutopsies.length}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -712,55 +619,18 @@ export function TerminalApp() {
           </div>
         </section>
 
-        {/* RIGHT RAIL: Market Activity & The Wire */}
+        {/* RIGHT RAIL: In-Game Internet & Information Warfare Browser */}
         <aside
           className={`border-white/[0.07] lg:col-span-4 lg:flex lg:max-h-[calc(100vh-3.5rem)] lg:flex-col lg:border-l ${
             mobileTab === "wire" ? "flex flex-col" : "hidden"
           }`}
         >
-          <div className="flex items-center justify-between border-b border-white/[0.07] px-5 py-4">
-            <div className="flex items-center gap-2">
-              <Globe className="h-4 w-4 text-accent" />
-              <h2 className="text-sm font-semibold tracking-tight text-white">Market Wire</h2>
-            </div>
-            <span className="font-mono text-[11px] text-[#8B95A5] tabular-nums">
-              Day {sim.currentDay}
-            </span>
-          </div>
-
-          <div className="flex-1 divide-y divide-white/[0.06] overflow-y-auto">
-            {feed.map((item) => (
-              <article key={item.id} className="px-5 py-3.5 hover:bg-surface/40">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span
-                    className={`font-medium ${
-                      item.kind === "BANKRUPTCY"
-                        ? "text-loss"
-                        : item.kind === "DIVIDEND"
-                        ? "text-gain"
-                        : item.kind === "MACRO"
-                        ? "text-warn"
-                        : "text-accent"
-                    }`}
-                  >
-                    {item.kind}
-                  </span>
-                  <span className="font-mono text-[#8B95A5] tabular-nums">Day {item.day}</span>
-                </div>
-                <p className="mt-1 text-xs leading-relaxed text-[#D2DAE6]">{item.headline}</p>
-                {item.ticker && (
-                  <button
-                    type="button"
-                    onClick={() => selectCompany(item.ticker!)}
-                    className="mt-2 inline-flex items-center gap-1 font-mono text-[11px] text-accent hover:underline"
-                  >
-                    Inspect ${item.ticker}
-                    <ChevronRight className="h-3 w-3" />
-                  </button>
-                )}
-              </article>
-            ))}
-          </div>
+          <WireBrowser
+            wireItems={sim.wireItems}
+            currentDay={sim.currentDay}
+            selectedTicker={activeCompany.ticker}
+            onInspectTicker={selectCompany}
+          />
         </aside>
       </main>
 

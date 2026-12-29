@@ -1,5 +1,6 @@
 import { createInitialCompanies } from "./companies";
 import { toBaseCents } from "./currency";
+import { seedInitialWire } from "./infoWarfare";
 import { nextInt, normalizeSeed } from "./rng";
 import { DEFAULT_CLOCK_CONFIG } from "./timeEngine";
 import type { ClockConfig, SimulationState } from "./types";
@@ -17,7 +18,11 @@ export function createInitialSimulation(options: InitSimulationOptions = {}): Si
   let rng = seed;
 
   let startingCashCents: number;
-  if (typeof options.startingCashCents === "number" && Number.isFinite(options.startingCashCents) && options.startingCashCents > 0) {
+  if (
+    typeof options.startingCashCents === "number" &&
+    Number.isFinite(options.startingCashCents) &&
+    options.startingCashCents > 0
+  ) {
     startingCashCents = Math.round(options.startingCashCents);
   } else {
     // Randomize starting capital in clean $500 increments between $8,000 and $15,000
@@ -31,6 +36,9 @@ export function createInitialSimulation(options: InitSimulationOptions = {}): Si
 
   const universe = createInitialCompanies(rng);
   rng = universe.rngState;
+
+  const initialWire = seedInitialWire(universe.companies, universe.companyOrder, rng);
+  rng = initialWire.rngState;
 
   const nowMs = options.nowTimestampMs ?? Date.now();
 
@@ -56,7 +64,9 @@ export function createInitialSimulation(options: InitSimulationOptions = {}): Si
       ...options.clock,
       lastActiveTimestampMs: nowMs,
     },
+    wireItems: initialWire.items,
     nextTxSeq: 1,
+    nextWireSeq: initialWire.nextWireSeq,
   };
 }
 
@@ -67,3 +77,4 @@ export * from "./companies";
 export * from "./portfolio";
 export * from "./marketEngine";
 export * from "./timeEngine";
+export * from "./infoWarfare";

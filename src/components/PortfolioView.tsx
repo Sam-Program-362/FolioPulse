@@ -114,6 +114,25 @@ export function PortfolioView({ sim, summary, onSelectTicker }: PortfolioViewPro
                   </span>
                 </div>
                 <p className="mt-1.5 text-xs leading-relaxed text-[#C2CBD8]">{a.summary}</p>
+                {a.infoWarfareClues.length > 0 && (
+                  <div className="mt-2.5 space-y-1.5 rounded-md border border-warn/25 bg-warn/5 p-2.5">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-warn">
+                      Media &amp; Hype Revealed
+                    </div>
+                    {a.infoWarfareClues.map((clue, idx) => (
+                      <div key={idx} className="text-[11px] leading-snug text-[#D2DAE6]">
+                        <span className="font-mono text-warn">
+                          [{clue.truth.replace("_", " ")}]
+                        </span>{" "}
+                        <span className="text-[#8B95A5]">
+                          Day {clue.day} · {clue.sourceName}:
+                        </span>{" "}
+                        &ldquo;{clue.headline}&rdquo;
+                        <div className="mt-0.5 text-[#9AA5B4]">{clue.takeaway}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             ))}
           </div>
