@@ -8,6 +8,7 @@ import type {
 } from "./types";
 
 export const MAX_WIRE_ITEMS = 120;
+const TICKER_COOLDOWN_DAYS = 6;
 
 const SOCIAL_HYPE_ACCOUNTS = [
   { name: "AlphaRocket", handle: "@AlphaRocket99" },
@@ -29,6 +30,215 @@ const FORUM_COMMUNITIES = [
   { name: "SupplyChainWatch", handle: "forum.supplywatch" },
 ];
 
+interface WireStoryTemplate {
+  headline: (co: CompanyState, sectorLabel: string) => string;
+  body: (co: CompanyState, sectorLabel: string) => string;
+}
+
+const PAID_PR_TEMPLATES: readonly WireStoryTemplate[] = [
+  {
+    headline: (co, sector) =>
+      `VIRAL: Why $${co.ticker} is about to leave the entire ${sector} sector in the dust`,
+    body: (co) =>
+      `Just saw ${co.name}'s latest brand campaign and executive podcast tour. Retail volume is surging and momentum looks unstoppable. Skeptics pointing at old balance sheets always miss the breakout move!`,
+  },
+  {
+    headline: (co) =>
+      `Thread: $${co.ticker} is the most misunderstood multi-bagger on the board right now`,
+    body: (co, sector) =>
+      `Everyone fixating on last quarter's expenses is missing the bigger story at ${co.name}. Their upcoming ${sector} roadmap has influencer channels buzzing—don't wait for conservative analysts to catch up.`,
+  },
+  {
+    headline: (co) =>
+      `Smart money quietly loading $${co.ticker}? Volume spike turning heads across social feeds`,
+    body: (co) =>
+      `Charts on ${co.name} (${co.ticker}) are flashing classic breakout energy after a string of glossy media appearances. Fundamentals lag narrative—this looks like early-inning momentum.`,
+  },
+  {
+    headline: (co, sector) =>
+      `$${co.ticker} CEO keynote clip hits 2M views—${sector} disruption story heating up`,
+    body: (co) =>
+      `Promotional reels from ${co.name}'s stage presentation are everywhere today. Commenters are calling it a once-in-a-decade entry point before institutional desks pile in.`,
+  },
+  {
+    headline: (co) =>
+      `Short squeeze setup brewing on $${co.ticker} as retail buzz hits a 90-day high`,
+    body: (co) =>
+      `Bearish analysts keep repeating balance-sheet warnings on ${co.name}, yet social sentiment just went parabolic. High-conviction traders say the crowd is about to force a vertical re-rating.`,
+  },
+  {
+    headline: (co, sector) =>
+      `Sponsored Spotlight: How ${co.name} ($${co.ticker}) plans to redefine ${sector} growth`,
+    body: (co) =>
+      `An upbeat video profile touts ${co.name}'s bold expansion targets and celebrity endorsements, brushing past rising costs as "temporary investments in future scale."`,
+  },
+];
+
+const FAKE_PANIC_TEMPLATES: readonly WireStoryTemplate[] = [
+  {
+    headline: (co) =>
+      `Unconfirmed rumor: ${co.name} (${co.ticker}) lost a major regional distributor?`,
+    body: (co) =>
+      `Anonymous post claims ${co.ticker} shipments stalled this week and margins are about to collapse. No official filing or confirmation from the company yet, but traders are already dumping shares.`,
+  },
+  {
+    headline: (co) =>
+      `Whisper alert: Did ${co.name} (${co.ticker}) just pause deliveries at two hubs?`,
+    body: (co) =>
+      `A throwaway forum account alleges sudden order cancellations at ${co.name}. Zero corroborating filings or customer statements exist, yet nervous holders are hitting the sell button.`,
+  },
+  {
+    headline: (co, sector) =>
+      `Rumor mill: Regulatory probe supposedly targeting ${co.ticker}'s ${sector} unit`,
+    body: (co) =>
+      `Unverified screenshots circulating on message boards hint at compliance trouble for ${co.name}. No regulator has published a notice, and recent filings show no pending investigations.`,
+  },
+  {
+    headline: (co) =>
+      `Chatter: Big institutional fund allegedly liquidating its entire ${co.ticker} stake`,
+    body: (co) =>
+      `Traders are passing around rumors of a forced block sale in ${co.name} (${co.ticker}). Volume is jittery even though nothing in the company's underlying cash flow has changed.`,
+  },
+  {
+    headline: (co) =>
+      `Forum panic: Claims of surprise price cuts and shrinking margins at ${co.name} (${co.ticker})`,
+    body: (co) =>
+      `A viral comment claims competitors are undercutting ${co.ticker} by 20% overnight. No channel data backs the post, making this a classic rumor-driven wobble.`,
+  },
+];
+
+const FAKE_PUMP_TEMPLATES: readonly WireStoryTemplate[] = [
+  {
+    headline: (co) =>
+      `Hearing whispers of a massive strategic buyout offer for $${co.ticker} at a 40% premium`,
+    body: (co) =>
+      `Multiple chat rooms claiming a sovereign fund is circling ${co.name} (${co.ticker}). Zero regulatory filings exist so far—price is already reacting to the chatter.`,
+  },
+  {
+    headline: (co, sector) =>
+      `Rumor: Top ${sector} giant quietly preparing an all-cash takeover bid for $${co.ticker}`,
+    body: (co) =>
+      `Unverified social threads insist ${co.name} hired merger advisors over the weekend. Neither company has filed a disclosure, yet speculative bids are lifting the stock.`,
+  },
+  {
+    headline: (co) =>
+      `Leak? Activist billionaire supposedly taking a 12% stake in $${co.ticker}`,
+    body: (co) =>
+      `Speculators claim a famous turnaround fund is accumulating ${co.name} (${co.ticker}) ahead of a board shakeup. No 13D filing has appeared on PulseWire Filing.`,
+  },
+  {
+    headline: (co) =>
+      `Chatter: $${co.ticker} rumored to announce blockbuster partnership before Friday`,
+    body: (co) =>
+      `Viral posts promise a game-changing licensing deal for ${co.name}. Traders chasing the headline are bidding up shares without any official press release or filing.`,
+  },
+  {
+    headline: (co) =>
+      `Private-equity take-private buzz sends $${co.ticker} trending on retail feeds`,
+    body: (co) =>
+      `Anonymous accounts claim buyout firms are valuing ${co.name} far above its current market price. No financing letters or regulatory notices have surfaced.`,
+  },
+];
+
+const REAL_LEAK_DISTRESS_TEMPLATES: readonly WireStoryTemplate[] = [
+  {
+    headline: (co) =>
+      `Supplier check: ${co.name} (${co.ticker}) stretching invoice payments past 90 days`,
+    body: (co) =>
+      `Multiple independent vendors report ${co.ticker} is quietly asking for extended payment terms while management keeps talking up growth on social media. Check their cash-to-debt ratio before holding.`,
+  },
+  {
+    headline: (co) =>
+      `Field note: ${co.name} (${co.ticker}) quietly freezes hiring and cuts contractor shifts`,
+    body: (co) =>
+      `Operations staff at two ${co.ticker} facilities report sudden budget freezes aimed at conserving cash ahead of upcoming debt maturities. Worth cross-checking their operating cash flow.`,
+  },
+  {
+    headline: (co) =>
+      `Credit desk chatter: Lenders demanding stricter collateral from ${co.name} (${co.ticker})`,
+    body: (co) =>
+      `Regional credit officers say refinancing talks with ${co.name} have turned tense as interest coverage tightens. High leverage leaves very little margin for error.`,
+  },
+  {
+    headline: (co) =>
+      `Vendor alert: Key parts suppliers switching ${co.ticker} to cash-on-delivery terms`,
+    body: (co) =>
+      `Trade-credit insurers reportedly trimmed coverage on ${co.name} (${co.ticker}) receivables this week—an early liquidity warning sign that often shows up before formal filings.`,
+  },
+  {
+    headline: (co) =>
+      `Channel check: ${co.name} (${co.ticker}) quietly listing leased equipment and space`,
+    body: (co) =>
+      `Commercial brokers spotted ${co.ticker} subleasing regional capacity while promotional accounts still pitch an expansion story. Balance-sheet strain looks real.`,
+  },
+];
+
+const REAL_LEAK_STRENGTH_TEMPLATES: readonly WireStoryTemplate[] = [
+  {
+    headline: (co) =>
+      `Industry check: ${co.name} (${co.ticker}) order backlog quietly expanding ahead of filings`,
+    body: (co, sector) =>
+      `Trade-association data shows ${co.name} gaining repeat contract share in ${sector} without resorting to heavy promotional spending.`,
+  },
+  {
+    headline: (co) =>
+      `Channel survey: ${co.name} (${co.ticker}) locking in multi-year customer renewals`,
+    body: (co, sector) =>
+      `Procurement buyers across ${sector} report high switching costs and steady pricing discipline from ${co.name}, pointing to durable cash generation.`,
+  },
+  {
+    headline: (co) =>
+      `Operations check: Utilization rising steadily across ${co.name} (${co.ticker}) sites`,
+    body: (co) =>
+      `Logistics trackers show healthier throughput and leaner inventory days at ${co.ticker}—quiet execution that rarely trends on hype feeds until earnings arrive.`,
+  },
+  {
+    headline: (co) =>
+      `Supply-chain brief: ${co.name} (${co.ticker}) trims unit costs while holding list prices`,
+    body: (co) =>
+      `Independent vendor checks indicate ${co.name} renegotiated input contracts on favorable terms, setting up firmer operating margins in upcoming 10-Q filings.`,
+  },
+  {
+    headline: (co, sector) =>
+      `Quiet momentum: ${co.name} (${co.ticker}) picking up ${sector} accounts from leveraged rivals`,
+    body: (co) =>
+      `With over-leveraged competitors pulling back on service, ${co.name}'s conservative balance sheet is helping it win long-term business organically.`,
+  },
+];
+
+const DELAYED_DISCLOSURE_TEMPLATES: readonly WireStoryTemplate[] = [
+  {
+    headline: (co) =>
+      `Late-Friday filing: ${co.name} (${co.ticker}) discloses CFO departure and credit-line amendment`,
+    body: (co) =>
+      `In a brief regulatory addendum released after market hours, ${co.name} noted its finance chief stepped down effective immediately and lenders modified existing debt covenants.`,
+  },
+  {
+    headline: (co) =>
+      `After-hours 8-K: ${co.name} (${co.ticker}) requests temporary covenant waiver from lenders`,
+    body: (co) =>
+      `A terse footnote filed late in the session reveals ${co.name} needed a short-term waiver on its revolving credit facility, accompanied by higher borrowing fees.`,
+  },
+  {
+    headline: (co) =>
+      `Filing footnote: ${co.name} (${co.ticker}) quietly revises prior-quarter receivable reserves`,
+    body: (co) =>
+      `Buried deep in an amended regulatory notice, ${co.name} increased its allowance for doubtful accounts—reducing previously reported earnings quality.`,
+  },
+  {
+    headline: (co) =>
+      `Shelf notice: ${co.name} (${co.ticker}) registers flexible equity issuance program`,
+    body: (co) =>
+      `Without issuing a press release, ${co.name} filed paperwork allowing management to sell additional shares into the market whenever liquidity runs tight.`,
+  },
+  {
+    headline: (co) =>
+      `Regulatory addendum: ${co.name} (${co.ticker}) flags customer concentration and warranty costs`,
+    body: (co) =>
+      `Updated risk-factor disclosures for ${co.name} show rising warranty claims and heavier reliance on a single distressed customer—details omitted from recent upbeat media interviews.`,
+  },
+];
+
 export interface WireImpulse {
   sentimentDelta: number;
   hypeDelta: number;
@@ -37,6 +247,55 @@ export interface WireImpulse {
 function pickFrom<T>(arr: readonly T[], rng: number): { item: T; nextState: number } {
   const res = nextInt(rng, 0, arr.length - 1);
   return { item: arr[res.value], nextState: res.nextState };
+}
+
+function filterCooldownPool(
+  pool: CompanyState[],
+  recentWireItems: readonly WireItem[] | undefined,
+  currentDay: number
+): CompanyState[] {
+  if (!recentWireItems || recentWireItems.length === 0) return pool;
+  const recentTickers = new Set<string>();
+  for (const w of recentWireItems) {
+    if (w.ticker && currentDay - w.day <= TICKER_COOLDOWN_DAYS) {
+      recentTickers.add(w.ticker);
+    }
+  }
+  const cooled = pool.filter((c) => !recentTickers.has(c.ticker));
+  return cooled.length > 0 ? cooled : pool;
+}
+
+function pickFreshTemplate(
+  templates: readonly WireStoryTemplate[],
+  co: CompanyState,
+  sectorLabel: string,
+  recentWireItems: readonly WireItem[] | undefined,
+  rng: number
+): { headline: string; body: string; nextState: number } {
+  const recentHeadlines = new Set((recentWireItems ?? []).slice(0, 12).map((w) => w.headline));
+  const pick = pickFrom(templates, rng);
+  let chosen = pick.item;
+  let headline = chosen.headline(co, sectorLabel);
+
+  // If the picked template's exact headline appeared very recently, rotate deterministically to the next fresh one
+  if (recentHeadlines.has(headline)) {
+    const startIdx = templates.indexOf(chosen);
+    for (let offset = 1; offset < templates.length; offset++) {
+      const alt = templates[(startIdx + offset) % templates.length];
+      const altHeadline = alt.headline(co, sectorLabel);
+      if (!recentHeadlines.has(altHeadline)) {
+        chosen = alt;
+        headline = altHeadline;
+        break;
+      }
+    }
+  }
+
+  return {
+    headline,
+    body: chosen.body(co, sectorLabel),
+    nextState: pick.nextState,
+  };
 }
 
 /**
@@ -161,6 +420,7 @@ export interface DailyWireGenerationInput {
   dividendsPaidCents: number;
   nextWireSeq: number;
   rngState: number;
+  recentWireItems?: readonly WireItem[];
 }
 
 export interface DailyWireGenerationResult {
@@ -247,7 +507,7 @@ export function generateDailyWire(input: DailyWireGenerationInput): DailyWireGen
       hypeImpulse: 0,
     });
 
-    // Spotlight up to 1 diluted company & 1 strong compounder beat
+    // Spotlight up to 1 diluted company
     const activePublished = input.earningsPublishedTickers
       .map((t) => input.companies[t])
       .filter((c): c is CompanyState => Boolean(c && c.status === "ACTIVE"));
@@ -301,12 +561,24 @@ export function generateDailyWire(input: DailyWireGenerationInput): DailyWireGen
             c.archetype === "DEBT_BOMB" ||
             c.hidden.managementIntegrity < 0.45
         );
-        const pool = candidates.length > 0 ? candidates : activeCompanies;
+        const pool = filterCooldownPool(
+          candidates.length > 0 ? candidates : activeCompanies,
+          input.recentWireItems,
+          input.day
+        );
         const coPick = pickFrom(pool, rng);
         rng = coPick.nextState;
         const acctPick = pickFrom(SOCIAL_HYPE_ACCOUNTS, rng);
         rng = acctPick.nextState;
         const co = coPick.item;
+        const tpl = pickFreshTemplate(
+          PAID_PR_TEMPLATES,
+          co,
+          SECTOR_LABELS[co.sector],
+          input.recentWireItems,
+          rng
+        );
+        rng = tpl.nextState;
 
         const sentBump = 0.14;
         const hypeBump = 0.22;
@@ -320,22 +592,31 @@ export function generateDailyWire(input: DailyWireGenerationInput): DailyWireGen
           sourceHandle: acctPick.item.handle,
           ticker: co.ticker,
           sector: co.sector,
-          headline: `VIRAL: Why $${co.ticker} is about to leave the entire ${SECTOR_LABELS[co.sector]} sector in the dust`,
-          body: `Just saw ${co.name}'s latest brand campaign and executive podcast tour. Retail volume is surging and momentum looks unstoppable. Skeptics pointing at old balance sheets always miss the breakout move!`,
+          headline: tpl.headline,
+          body: tpl.body,
           truth: "PAID_PR",
           sentimentImpulse: sentBump,
           hypeImpulse: hypeBump,
         });
       } else if (typeRoll.value < 0.62) {
         // FAKE RUMOR (either fake panic dip on a healthy firm OR fake buyout pump)
-        const coPick = pickFrom(activeCompanies, rng);
+        const pool = filterCooldownPool(activeCompanies, input.recentWireItems, input.day);
+        const coPick = pickFrom(pool, rng);
         rng = coPick.nextState;
-        const forumPick = pickFrom(FORUM_COMMUNITIES, rng);
-        rng = forumPick.nextState;
         const co = coPick.item;
         const isFakePanic = co.archetype === "COMPOUNDER" || co.archetype === "DIVIDEND_ANCHOR";
 
         if (isFakePanic) {
+          const forumPick = pickFrom(FORUM_COMMUNITIES, rng);
+          rng = forumPick.nextState;
+          const tpl = pickFreshTemplate(
+            FAKE_PANIC_TEMPLATES,
+            co,
+            SECTOR_LABELS[co.sector],
+            input.recentWireItems,
+            rng
+          );
+          rng = tpl.nextState;
           const sentDrop = -0.14;
           addImpact(co.ticker, sentDrop, 0.08);
           newItems.push({
@@ -346,25 +627,35 @@ export function generateDailyWire(input: DailyWireGenerationInput): DailyWireGen
             sourceHandle: forumPick.item.handle,
             ticker: co.ticker,
             sector: co.sector,
-            headline: `Unconfirmed rumor: ${co.name} (${co.ticker}) lost a major regional distributor?`,
-            body: `Anonymous post claims ${co.ticker} shipments stalled this week and margins are about to collapse. No official filing or confirmation from the company yet, but traders are already dumping shares.`,
+            headline: tpl.headline,
+            body: tpl.body,
             truth: "FAKE_RUMOR",
             sentimentImpulse: sentDrop,
             hypeImpulse: 0.08,
           });
         } else {
+          const acctPick = pickFrom(SOCIAL_HYPE_ACCOUNTS, rng);
+          rng = acctPick.nextState;
+          const tpl = pickFreshTemplate(
+            FAKE_PUMP_TEMPLATES,
+            co,
+            SECTOR_LABELS[co.sector],
+            input.recentWireItems,
+            rng
+          );
+          rng = tpl.nextState;
           const sentPump = 0.16;
           addImpact(co.ticker, sentPump, 0.18);
           newItems.push({
             id: `wire_${seq++}`,
             day: input.day,
             channel: "SOCIAL",
-            sourceName: "RetailSyndicate",
-            sourceHandle: "@RetailSyndicate",
+            sourceName: acctPick.item.name,
+            sourceHandle: acctPick.item.handle,
             ticker: co.ticker,
             sector: co.sector,
-            headline: `Hearing whispers of a massive strategic buyout offer for $${co.ticker} at a 40% premium`,
-            body: `Multiple chat rooms claiming a sovereign fund is circling ${co.name} (${co.ticker}). Zero regulatory filings exist so far—price is already reacting to the chatter.`,
+            headline: tpl.headline,
+            body: tpl.body,
             truth: "FAKE_RUMOR",
             sentimentImpulse: sentPump,
             hypeImpulse: 0.18,
@@ -382,11 +673,20 @@ export function generateDailyWire(input: DailyWireGenerationInput): DailyWireGen
         rng = dirRoll.nextState;
 
         if (dirRoll.value < 0.5 && distressed.length > 0) {
-          const coPick = pickFrom(distressed, rng);
+          const pool = filterCooldownPool(distressed, input.recentWireItems, input.day);
+          const coPick = pickFrom(pool, rng);
           rng = coPick.nextState;
           const forumPick = pickFrom(FORUM_COMMUNITIES, rng);
           rng = forumPick.nextState;
           const co = coPick.item;
+          const tpl = pickFreshTemplate(
+            REAL_LEAK_DISTRESS_TEMPLATES,
+            co,
+            SECTOR_LABELS[co.sector],
+            input.recentWireItems,
+            rng
+          );
+          rng = tpl.nextState;
 
           addImpact(co.ticker, -0.1, 0.05);
           newItems.push({
@@ -397,18 +697,27 @@ export function generateDailyWire(input: DailyWireGenerationInput): DailyWireGen
             sourceHandle: forumPick.item.handle,
             ticker: co.ticker,
             sector: co.sector,
-            headline: `Supplier check: ${co.name} (${co.ticker}) stretching invoice payments past 90 days`,
-            body: `Multiple independent vendors report ${co.ticker} is quietly asking for extended payment terms while management keeps talking up growth on social media. Check their cash-to-debt ratio before holding.`,
+            headline: tpl.headline,
+            body: tpl.body,
             truth: "REAL_LEAK",
             sentimentImpulse: -0.1,
             hypeImpulse: 0.05,
           });
         } else if (turnarounds.length > 0) {
-          const coPick = pickFrom(turnarounds, rng);
+          const pool = filterCooldownPool(turnarounds, input.recentWireItems, input.day);
+          const coPick = pickFrom(pool, rng);
           rng = coPick.nextState;
           const deskPick = pickFrom(NEWS_DESKS, rng);
           rng = deskPick.nextState;
           const co = coPick.item;
+          const tpl = pickFreshTemplate(
+            REAL_LEAK_STRENGTH_TEMPLATES,
+            co,
+            SECTOR_LABELS[co.sector],
+            input.recentWireItems,
+            rng
+          );
+          rng = tpl.nextState;
 
           addImpact(co.ticker, 0.09, 0.04);
           newItems.push({
@@ -419,8 +728,8 @@ export function generateDailyWire(input: DailyWireGenerationInput): DailyWireGen
             sourceHandle: deskPick.item.handle,
             ticker: co.ticker,
             sector: co.sector,
-            headline: `Industry check: ${co.name} (${co.ticker}) order backlog quietly expanding ahead of filings`,
-            body: `Trade-association data shows ${co.name} gaining repeat contract share in ${SECTOR_LABELS[co.sector]} without resorting to heavy promotional spending.`,
+            headline: tpl.headline,
+            body: tpl.body,
             truth: "REAL_LEAK",
             sentimentImpulse: 0.09,
             hypeImpulse: 0.04,
@@ -431,12 +740,24 @@ export function generateDailyWire(input: DailyWireGenerationInput): DailyWireGen
         const weak = activeCompanies.filter(
           (c) => c.hidden.managementIntegrity < 0.55 || c.consecutiveLossQuarters >= 1
         );
-        const pool = weak.length > 0 ? weak : activeCompanies;
+        const pool = filterCooldownPool(
+          weak.length > 0 ? weak : activeCompanies,
+          input.recentWireItems,
+          input.day
+        );
         const coPick = pickFrom(pool, rng);
         rng = coPick.nextState;
         const deskPick = pickFrom(NEWS_DESKS, rng);
         rng = deskPick.nextState;
         const co = coPick.item;
+        const tpl = pickFreshTemplate(
+          DELAYED_DISCLOSURE_TEMPLATES,
+          co,
+          SECTOR_LABELS[co.sector],
+          input.recentWireItems,
+          rng
+        );
+        rng = tpl.nextState;
 
         addImpact(co.ticker, -0.08, 0);
         newItems.push({
@@ -447,8 +768,8 @@ export function generateDailyWire(input: DailyWireGenerationInput): DailyWireGen
           sourceHandle: deskPick.item.handle,
           ticker: co.ticker,
           sector: co.sector,
-          headline: `Late-Friday filing: ${co.name} (${co.ticker}) discloses CFO departure and credit-line amendment`,
-          body: `In a brief regulatory addendum released after market hours, ${co.name} noted its finance chief stepped down effective immediately and lenders modified existing debt covenants.`,
+          headline: tpl.headline,
+          body: tpl.body,
           truth: "DELAYED_DISCLOSURE",
           sentimentImpulse: -0.08,
           hypeImpulse: 0,

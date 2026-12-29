@@ -2,17 +2,16 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowLeft,
   Briefcase,
   Clock,
   Compass,
-  FastForward,
-  Sliders,
   FileText,
   Globe,
   GraduationCap,
   Pause,
-  Play,
   Search,
+  Settings,
   StepForward,
   TrendingDown,
   TrendingUp,
@@ -30,8 +29,16 @@ import {
   stepTradingDay,
 } from "@/engine";
 import type { GameMode } from "@/engine/academy";
-import type { AfkBriefing, ClockSpeed, MacroPhase, SectorId, SimulationState } from "@/engine/types";
+import type {
+  AfkBriefing,
+  ClockMode,
+  ClockSpeed,
+  MacroPhase,
+  SectorId,
+  SimulationState,
+} from "@/engine/types";
 import {
+  clearSavedSession,
   loadSessionFromDevice,
   parseAndValidateSession,
   SAVE_SCHEMA_VERSION,
@@ -43,6 +50,7 @@ import { BrandMark } from "./BrandMark";
 import { PortfolioView } from "./PortfolioView";
 import { PriceChart } from "./PriceChart";
 import { QuarterlyFilings } from "./QuarterlyFilings";
+import { SettingsModal } from "./SettingsModal";
 import { TradePanel } from "./TradePanel";
 import { AcademyMissionBar } from "./AcademyMissionBar";
 import { AfkBriefingModal } from "./AfkBriefingModal";
@@ -52,7 +60,14 @@ import { OnboardingModal, type SessionLaunchConfig } from "./OnboardingModal";
 import { WireBrowser } from "./WireBrowser";
 
 type MobileTab = "portfolio" | "market" | "desk" | "wire";
+type NonDeskTab = Exclude<MobileTab, "desk">;
 type DeskSubTab = "trade" | "filings" | "portfolio";
+
+const NON_DESK_LABELS: Record<NonDeskTab, string> = {
+  market: "Market",
+  wire: "Wire",
+  portfolio: "Portfolio",
+};
 
 const MACRO_LABELS: Record<MacroPhase, { label: string; tone: string }> = {
   EXPANSION: { label: "Expansion", tone: "text-gain" },
@@ -100,15 +115,23 @@ export function TerminalApp() {
 
   const [selectedTicker, setSelectedTicker] = useState<string>("VLTG");
   const [mobileTab, setMobileTab] = useState<MobileTab>("portfolio");
+  const [lastNonDeskTab, setLastNonDeskTab] = useState<NonDeskTab>("market");
+  const mobileTabRef = useRef<MobileTab>(mobileTab);
+  mobileTabRef.current = mobileTab;
+  const lastNonDeskTabRef = useRef<NonDeskTab>(lastNonDeskTab);
+  lastNonDeskTabRef.current = lastNonDeskTab;
+
   const [deskTab, setDeskTab] = useState<DeskSubTab>("trade");
   const [sectorFilter, setSectorFilter] = useState<"ALL" | SectorId>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [speed, setSpeed] = useState<ClockSpeed>(0);
   const [gameMode, setGameMode] = useState<GameMode>("ACADEMY");
+  const [pendingModeSelect, setPendingModeSelect] = useState<GameMode>("ACADEMY");
   const [paceMultiplier, setPaceMultiplier] = useState<0.5 | 1 | 2>(1);
   const [onboardingPhase, setOnboardingPhase] = useState<
     "MODE_SELECT" | "CRASH_COURSE" | "DESK_TOUR" | "DONE"
   >("MODE_SELECT");
+  const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
   const [isFirstLaunch, setIsFirstLaunch] = useState<boolean>(true);
   const [hasInspectedFilings, setHasInspectedFilings] = useState<boolean>(false);
   const [afkBriefing, setAfkBriefing] = useState<AfkBriefing | null>(null);
@@ -152,6 +175,7 @@ export function TerminalApp() {
       simRef.current = hydratedSim;
       setSim(hydratedSim);
       setGameMode(loaded.gameMode);
+      setPendingModeSelect(loaded.gameMode);
       setPaceMultiplier(loaded.paceMultiplier);
       setHasInspectedFilings(loaded.hasInspectedFilings);
       setSelectedTicker(loaded.selectedTicker);
@@ -180,6 +204,17 @@ export function TerminalApp() {
     return () => window.clearTimeout(timer);
   }, [sim, gameMode, paceMultiplier, hasInspectedFilings, selectedTicker, isFirstLaunch, buildSavePayload]);
 
+  // Mobile system back-gesture handler: keep back navigation inside the app when leaving Desk
+  useEffect(() => {
+    const onPopState = () => {
+      if (mobileTabRef.current === "desk") {
+        setMobileTab(lastNonDeskTabRef.current);
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
   const advanceOneDay = useCallback(() => {
     const prev = simRef.current;
     const res = stepTradingDay(prev);
@@ -192,11 +227,11 @@ export function TerminalApp() {
   }, []);
 
   useEffect(() => {
-    if (speed === 0 || onboardingPhase !== "DONE" || afkBriefing !== null) return;
+    if (speed === 0 || onboardingPhase !== "DONE" || settingsOpen || afkBriefing !== null) return;
     const ms = Math.round(SPEED_INTERVAL_MS[speed] / paceMultiplier);
     const timer = window.setInterval(advanceOneDay, ms);
     return () => window.clearInterval(timer);
-  }, [speed, paceMultiplier, onboardingPhase, afkBriefing, advanceOneDay]);
+  }, [speed, paceMultiplier, onboardingPhase, settingsOpen, afkBriefing, advanceOneDay]);
 
   useEffect(() => {
     const onVisibilityChange = () => {
@@ -213,7 +248,12 @@ export function TerminalApp() {
         }
       } else if (document.visibilityState === "visible") {
         const curr = simRef.current;
-        if (curr.clock.mode === "AFK_LIVING" && onboardingPhase === "DONE" && afkBriefing === null) {
+        if (
+          curr.clock.mode === "AFK_LIVING" &&
+          onboardingPhase === "DONE" &&
+          !settingsOpen &&
+          afkBriefing === null
+        ) {
           const { state: caughtUp, briefing } = applyAfkCatchUp(curr, Date.now());
           simRef.current = caughtUp;
           setSim(caughtUp);
@@ -226,7 +266,7 @@ export function TerminalApp() {
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => document.removeEventListener("visibilitychange", onVisibilityChange);
-  }, [onboardingPhase, afkBriefing, isFirstLaunch, buildSavePayload]);
+  }, [onboardingPhase, settingsOpen, afkBriefing, isFirstLaunch, buildSavePayload]);
 
   const summary = useMemo(() => getPortfolioSummary(sim), [sim]);
   const academyProgress = useMemo(
@@ -249,17 +289,84 @@ export function TerminalApp() {
       simRef.current = nextSim;
       setSim(nextSim);
       setGameMode(config.mode);
+      setPendingModeSelect(config.mode);
       setPaceMultiplier(config.paceMultiplier);
       setSelectedTicker("VLTG");
       setDeskTab("trade");
       setSpeed(0);
       setHasInspectedFilings(false);
       setAfkBriefing(null);
+      setSettingsOpen(false);
       setIsFirstLaunch(false);
-      setOnboardingPhase(config.startCrashCourse ? "CRASH_COURSE" : "DONE");
+      if (config.startCrashCourse) {
+        setOnboardingPhase("CRASH_COURSE");
+      } else if (config.startDeskTour) {
+        setOnboardingPhase("DESK_TOUR");
+      } else {
+        setOnboardingPhase("DONE");
+      }
     },
     [isFirstLaunch]
   );
+
+  const handleUpdateClock = useCallback(
+    (clockMode: ClockMode, maxOfflineDaysCap: number | null) => {
+      const curr = simRef.current;
+      const updated: SimulationState = {
+        ...curr,
+        clock: {
+          ...curr.clock,
+          mode: clockMode,
+          maxOfflineDaysCap: clockMode === "AFK_LIVING" ? maxOfflineDaysCap : 60,
+          lastActiveTimestampMs: Date.now(),
+        },
+      };
+      simRef.current = updated;
+      setSim(updated);
+    },
+    []
+  );
+
+  const handleUpdatePace = useCallback((pace: 0.5 | 1 | 2) => {
+    setPaceMultiplier(pace);
+  }, []);
+
+  const handleSwitchMode = useCallback((targetMode: GameMode) => {
+    setSpeed(0);
+    setSettingsOpen(false);
+    setPendingModeSelect(targetMode);
+    setOnboardingPhase("MODE_SELECT");
+  }, []);
+
+  const handleClearAllData = useCallback(async () => {
+    await clearSavedSession();
+    const fresh = createInitialSimulation({
+      seed: 20261229,
+      nowTimestampMs: Date.now(),
+    });
+    hasHydratedRef.current = true;
+    simRef.current = fresh;
+    setSim(fresh);
+    setGameMode("ACADEMY");
+    setPendingModeSelect("ACADEMY");
+    setPaceMultiplier(1);
+    setSelectedTicker("VLTG");
+    setMobileTab("portfolio");
+    setDeskTab("trade");
+    setSpeed(0);
+    setHasInspectedFilings(false);
+    setAfkBriefing(null);
+    setLastSavedAtMs(null);
+    setSettingsOpen(false);
+    setIsFirstLaunch(true);
+    setOnboardingPhase("MODE_SELECT");
+  }, []);
+
+  const handleReplayTour = useCallback(() => {
+    setSpeed(0);
+    setSettingsOpen(false);
+    setOnboardingPhase("DESK_TOUR");
+  }, []);
 
   const handleExportSave = useCallback(() => {
     const payload = buildSavePayload(simRef.current);
@@ -286,11 +393,13 @@ export function TerminalApp() {
     simRef.current = loaded.sim;
     setSim(loaded.sim);
     setGameMode(loaded.gameMode);
+    setPendingModeSelect(loaded.gameMode);
     setPaceMultiplier(loaded.paceMultiplier);
     setHasInspectedFilings(loaded.hasInspectedFilings);
     setSelectedTicker(loaded.selectedTicker);
     setSpeed(0);
     setAfkBriefing(null);
+    setSettingsOpen(false);
     setIsFirstLaunch(false);
     setOnboardingPhase("DONE");
     const savedAtMs = Date.now();
@@ -311,6 +420,7 @@ export function TerminalApp() {
       setAfkBriefing(briefing);
     }
   }, []);
+
   const cal = useMemo(() => getCalendarDate(sim.currentDay), [sim.currentDay]);
   const activeCompany = sim.companies[selectedTicker] ?? sim.companies[sim.companyOrder[0]];
   const latestReport = activeCompany.quarterlyReports[activeCompany.quarterlyReports.length - 1];
@@ -367,12 +477,44 @@ export function TerminalApp() {
     }
   };
 
+  const navigateMobileTab = (nextTab: MobileTab) => {
+    if (nextTab !== "desk") {
+      setLastNonDeskTab(nextTab);
+    } else if (
+      typeof window !== "undefined" &&
+      window.innerWidth < 1024 &&
+      mobileTabRef.current !== "desk" &&
+      window.location.hash !== "#desk"
+    ) {
+      window.history.pushState({ fpTab: "desk" }, "", "#desk");
+    }
+    setMobileTab(nextTab);
+  };
+
   const selectCompany = (ticker: string, openFilings = false) => {
     setSelectedTicker(ticker);
     if (openFilings) {
       openDeskTab("filings");
     }
+    if (mobileTabRef.current !== "desk") {
+      setLastNonDeskTab(mobileTabRef.current);
+      if (
+        typeof window !== "undefined" &&
+        window.innerWidth < 1024 &&
+        window.location.hash !== "#desk"
+      ) {
+        window.history.pushState({ fpTab: "desk" }, "", "#desk");
+      }
+    }
     setMobileTab("desk");
+  };
+
+  const handleMobileBackFromDesk = () => {
+    const target = lastNonDeskTabRef.current;
+    setMobileTab(target);
+    if (typeof window !== "undefined" && window.location.hash === "#desk") {
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
   };
 
   const handleDeskTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
@@ -398,33 +540,27 @@ export function TerminalApp() {
     }
   };
 
+  const openSettings = () => {
+    setSpeed(0);
+    setSettingsOpen(true);
+  };
+
   return (
     <div className="flex min-h-screen flex-col bg-canvas text-[#EDF2F7]">
       {/* Compact Top Terminal Header */}
       <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-canvas/95 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-2 px-3 sm:gap-3 sm:px-4 lg:px-6">
-          <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
-            <button
-              type="button"
-              onClick={() => {
-                setSpeed(0);
-                setOnboardingPhase("MODE_SELECT");
-              }}
-              title="Switch mode, manage saves, or open session settings"
-              className="flex shrink-0 items-center gap-2 text-left"
-            >
-              <BrandMark className="h-7 w-7 shrink-0" />
-              <span className="whitespace-nowrap text-sm font-semibold tracking-tight text-white sm:text-base">
+        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-1.5 px-2.5 sm:gap-3 sm:px-4 lg:px-6">
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2.5">
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+              <BrandMark className="h-6 w-6 shrink-0 sm:h-7 sm:w-7" />
+              <span className="whitespace-nowrap text-[13px] font-semibold tracking-tight text-white sm:text-base">
                 FolioPulse
               </span>
-            </button>
+            </div>
             <button
               type="button"
-              onClick={() => {
-                setSpeed(0);
-                setOnboardingPhase("MODE_SELECT");
-              }}
-              title="Switch mode, manage saves, or start a new session"
+              onClick={openSettings}
+              title="Open Settings to switch mode or manage saves"
               className="hidden items-center gap-1.5 border-l border-white/[0.08] pl-3 text-xs text-[#9AA5B4] transition-colors hover:text-white md:inline-flex"
             >
               {gameMode === "ACADEMY" ? (
@@ -433,7 +569,6 @@ export function TerminalApp() {
                 <Compass className="h-3.5 w-3.5 text-accent" />
               )}
               <span>{gameMode === "ACADEMY" ? "Academy Mode" : "Sandbox Mode"}</span>
-              <Sliders className="h-3 w-3 text-[#8B95A5]" />
             </button>
             <span className="hidden items-center gap-1.5 border-l border-white/[0.08] pl-3 text-xs lg:inline-flex">
               <span className="text-[#8B95A5]">Macro:</span>
@@ -443,10 +578,10 @@ export function TerminalApp() {
             </span>
           </div>
 
-          {/* Clock & Speed Controls */}
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
+          {/* Clock, Speed Controls & Unified Settings */}
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2.5">
             <div className="whitespace-nowrap text-right font-mono tabular-nums">
-              <div className="text-[11px] text-[#EDF2F7] sm:text-xs">
+              <div className="text-[10px] text-[#EDF2F7] sm:text-xs">
                 Y{cal.year} Q{cal.quarter} D{cal.dayOfQuarter}
               </div>
               <div className="hidden text-[11px] text-[#8B95A5] sm:block">
@@ -461,12 +596,12 @@ export function TerminalApp() {
             >
               {(
                 [
-                  { spd: 0, label: "Pause" },
-                  { spd: 1, label: "1x" },
-                  { spd: 2, label: "2x" },
-                  { spd: 4, label: "4x" },
+                  { spd: 0, label: "Pause", shortLabel: "Pause" },
+                  { spd: 1, label: "1× speed", shortLabel: "1×" },
+                  { spd: 2, label: "2× speed", shortLabel: "2×" },
+                  { spd: 4, label: "4× speed", shortLabel: "4×" },
                 ] as const
-              ).map(({ spd, label }) => {
+              ).map(({ spd, label, shortLabel }) => {
                 const active = speed === spd;
                 return (
                   <button
@@ -475,20 +610,20 @@ export function TerminalApp() {
                     aria-pressed={active}
                     onClick={() => setSpeed(spd)}
                     aria-label={label}
-                    className={`flex items-center gap-1 rounded px-1.5 py-1 font-mono text-[11px] transition-colors sm:px-2 ${
+                    className={`flex min-h-[34px] min-w-[28px] items-center justify-center gap-1 rounded px-1.5 font-mono text-[11px] transition-colors sm:min-h-[30px] sm:px-2 ${
                       active
                         ? "bg-accent font-semibold text-[#081018]"
                         : "text-[#8B95A5] hover:text-white"
                     }`}
                   >
                     {spd === 0 ? (
-                      <Pause className="h-3 w-3" />
-                    ) : spd === 1 ? (
-                      <Play className="h-3 w-3" />
+                      <>
+                        <Pause className="h-3 w-3" />
+                        <span className="hidden sm:inline">Pause</span>
+                      </>
                     ) : (
-                      <FastForward className="h-3 w-3" />
+                      <span>{shortLabel}</span>
                     )}
-                    <span className="hidden sm:inline">{label}</span>
                   </button>
                 );
               })}
@@ -498,7 +633,7 @@ export function TerminalApp() {
               type="button"
               onClick={advanceOneDay}
               title="Advance 1 trading day"
-              className="inline-flex shrink-0 items-center gap-1 rounded-md border border-white/[0.1] bg-surface px-2 py-1.5 font-mono text-[11px] text-[#EDF2F7] transition-colors hover:bg-elevated sm:px-2.5"
+              className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-md border border-white/[0.1] bg-surface px-2 font-mono text-[11px] text-[#EDF2F7] transition-colors hover:bg-elevated sm:min-h-[32px] sm:px-2.5"
             >
               <StepForward className="h-3 w-3 text-accent" />
               <span>+1d</span>
@@ -509,12 +644,23 @@ export function TerminalApp() {
                 type="button"
                 onClick={handleSimulateAfk}
                 title="Simulate 12 hours away in Living Market (AFK) mode"
-                className="hidden shrink-0 items-center gap-1 rounded-md border border-accent/35 bg-accent/10 px-2 py-1.5 font-mono text-[11px] text-accent transition-colors hover:bg-accent/20 sm:inline-flex"
+                className="hidden min-h-[32px] shrink-0 items-center gap-1 rounded-md border border-accent/35 bg-accent/10 px-2 font-mono text-[11px] text-accent transition-colors hover:bg-accent/20 sm:inline-flex"
               >
                 <Clock className="h-3 w-3" />
                 <span>+12h AFK</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={openSettings}
+              aria-label="Settings"
+              title="Settings"
+              className="inline-flex min-h-[34px] min-w-[34px] shrink-0 items-center justify-center gap-1.5 rounded-md border border-white/[0.1] bg-surface px-2 text-xs text-[#C2CBD8] transition-colors hover:bg-elevated hover:text-white sm:min-h-[32px] sm:px-2.5"
+            >
+              <Settings className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">Settings</span>
+            </button>
           </div>
         </div>
       </header>
@@ -699,6 +845,18 @@ export function TerminalApp() {
             mobileTab === "desk" ? "block" : "hidden"
           }`}
         >
+          {/* Subtle Mobile Back Navigation */}
+          <div className="mb-2.5 lg:hidden">
+            <button
+              type="button"
+              onClick={handleMobileBackFromDesk}
+              className="inline-flex items-center gap-1 text-xs font-medium text-[#9AA5B4] transition-colors hover:text-white"
+            >
+              <ArrowLeft className="h-3.5 w-3.5 text-accent" />
+              <span>Back to {NON_DESK_LABELS[lastNonDeskTab]}</span>
+            </button>
+          </div>
+
           {/* Company Header (Side-by-side title + price for clean above-the-fold density) */}
           <div className="border-b border-white/[0.07] pb-3.5">
             <div className="flex items-start justify-between gap-3">
@@ -903,7 +1061,7 @@ export function TerminalApp() {
                 key={id}
                 type="button"
                 aria-current={active ? "page" : undefined}
-                onClick={() => setMobileTab(id)}
+                onClick={() => navigateMobileTab(id)}
                 className={`flex min-h-[52px] flex-col items-center justify-center gap-1 py-2 text-[11px] font-medium transition-colors ${
                   active ? "text-accent" : "text-[#8B95A5]"
                 }`}
@@ -916,19 +1074,35 @@ export function TerminalApp() {
         </div>
       </nav>
 
-      {/* Phase 4 & 5 Modals & Guided Overlays */}
+      {/* Modals & Guided Overlays */}
       {onboardingPhase === "MODE_SELECT" && (
         <OnboardingModal
           isFirstLaunch={isFirstLaunch}
-          initialMode={gameMode}
+          initialMode={pendingModeSelect}
           initialClockMode={sim.clock.mode}
           initialMaxOfflineDaysCap={sim.clock.maxOfflineDaysCap}
           initialPaceMultiplier={paceMultiplier}
-          lastSavedAtMs={lastSavedAtMs}
           onStart={handleLaunchSession}
-          onExportSave={handleExportSave}
           onImportSave={handleImportSave}
           onClose={isFirstLaunch ? undefined : () => setOnboardingPhase("DONE")}
+        />
+      )}
+      {settingsOpen && (
+        <SettingsModal
+          gameMode={gameMode}
+          calendarLabel={`Y${cal.year} Q${cal.quarter} D${cal.dayOfQuarter}`}
+          clockMode={sim.clock.mode}
+          maxOfflineDaysCap={sim.clock.maxOfflineDaysCap}
+          paceMultiplier={paceMultiplier}
+          lastSavedAtMs={lastSavedAtMs}
+          onUpdateClock={handleUpdateClock}
+          onUpdatePace={handleUpdatePace}
+          onSwitchMode={handleSwitchMode}
+          onExportSave={handleExportSave}
+          onImportSave={handleImportSave}
+          onClearAllData={handleClearAllData}
+          onReplayTour={handleReplayTour}
+          onClose={() => setSettingsOpen(false)}
         />
       )}
       {onboardingPhase === "CRASH_COURSE" && (

@@ -452,6 +452,7 @@ export function stepTradingDay(state: SimulationState): DayStepResult {
     dividendsPaidCents,
     nextWireSeq: state.nextWireSeq,
     rngState: rng,
+    recentWireItems: state.wireItems.slice(0, 20),
   });
   rng = wireRes.rngState;
 

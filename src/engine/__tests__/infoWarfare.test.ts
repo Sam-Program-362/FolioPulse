@@ -6,7 +6,7 @@ import {
   stepTradingDay,
 } from "../index";
 
-describe("Phase 3: Information Warfare & Deeper Loss Autopsy", () => {
+describe("Phase 3 & 5.1: Information Warfare, Headline Diversity & Deeper Loss Autopsy", () => {
   it("seeds deterministic Day-1 wire items across Filings, News, Social, and Forum", () => {
     const a = createInitialSimulation({ seed: 20261229, nowTimestampMs: 1_767_000_000_000 });
     const b = createInitialSimulation({ seed: 20261229, nowTimestampMs: 1_767_000_000_000 });
@@ -41,6 +41,46 @@ describe("Phase 3: Information Warfare & Deeper Loss Autopsy", () => {
     expect(seenTruths.has("PAID_PR")).toBe(true);
     expect(seenTruths.has("FAKE_RUMOR")).toBe(true);
     expect(seenTruths.has("FACTUAL")).toBe(true);
+  });
+
+  it("varies Paid PR and Social/Forum headline phrasing and avoids immediate ticker spam", () => {
+    let sim = createInitialSimulation({ seed: 20261229, nowTimestampMs: 1_767_000_000_000 });
+    const paidPrHeadlines: string[] = [];
+    const nonFactualItems: { day: number; ticker?: string; headline: string }[] = [];
+
+    for (let i = 0; i < 160; i++) {
+      const res = stepTradingDay(sim);
+      sim = res.state;
+      for (const item of res.newWireItems) {
+        if (item.truth === "PAID_PR") {
+          paidPrHeadlines.push(item.headline);
+        }
+        if (item.truth !== "FACTUAL" && item.ticker) {
+          nonFactualItems.push({ day: item.day, ticker: item.ticker, headline: item.headline });
+        }
+      }
+    }
+
+    // Multiple distinct Paid PR templates must appear over 160 days
+    expect(paidPrHeadlines.length).toBeGreaterThanOrEqual(6);
+    const uniquePrefixes = new Set(paidPrHeadlines.map((h) => h.slice(0, 14)));
+    expect(uniquePrefixes.size).toBeGreaterThanOrEqual(3);
+
+    // No exact headline should repeat back-to-back
+    for (let i = 1; i < nonFactualItems.length; i++) {
+      expect(nonFactualItems[i].headline).not.toBe(nonFactualItems[i - 1].headline);
+    }
+
+    // At least 80% of consecutive targeted Info Warfare items should target different tickers
+    let differentTickerCount = 0;
+    for (let i = 1; i < nonFactualItems.length; i++) {
+      if (nonFactualItems[i].ticker !== nonFactualItems[i - 1].ticker) {
+        differentTickerCount++;
+      }
+    }
+    expect(differentTickerCount / Math.max(1, nonFactualItems.length - 1)).toBeGreaterThanOrEqual(
+      0.8
+    );
   });
 
   it("surfaces Paid PR clues inside Loss Autopsy on realized loss, and NEVER on profitable exits", () => {
