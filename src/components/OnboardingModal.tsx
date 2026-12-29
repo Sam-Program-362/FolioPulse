@@ -112,6 +112,10 @@ export function OnboardingModal({
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file || !onImportSave) return;
+    if (file.size > 5 * 1024 * 1024) {
+      setIoStatus({ kind: "err", text: "Save file exceeds the 5 MB safety limit." });
+      return;
+    }
     try {
       const text = await file.text();
       const err = onImportSave(text);

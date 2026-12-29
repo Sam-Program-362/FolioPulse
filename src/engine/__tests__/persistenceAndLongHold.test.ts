@@ -189,4 +189,37 @@ describe("Phase 5: Local-first persistence serialization & validation", () => {
       expect(parsed.data.selectedTicker).toBe(payload.sim.companyOrder[0]);
     }
   });
+
+  it("rejects deeply nested payloads beyond safety depth limit", () => {
+    let nested: Record<string, unknown> = { leaf: true };
+    for (let i = 0; i < 16; i++) {
+      nested = { child: nested };
+    }
+    const res = parseAndValidateSession(JSON.stringify(nested));
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.error.toLowerCase()).toContain("depth");
+    }
+  });
+
+  it("rejects crafted AFK epoch-0 timestamp DoS and corrupted positions", () => {
+    const badClock = makeValidPayload();
+    badClock.sim.clock.mode = "AFK_LIVING";
+    badClock.sim.clock.maxOfflineDaysCap = null;
+    badClock.sim.clock.lastActiveTimestampMs = 0;
+    expect(parseAndValidateSession(serializeSession(badClock)).ok).toBe(false);
+
+    const badPos = makeValidPayload();
+    badPos.sim.portfolio.positions["VLTG"] = {
+      ticker: "VLTG",
+      shares: -5,
+      avgCostBasisCents: 1000,
+      totalInvestedCents: 5000,
+      realizedPnlCents: 0,
+      dividendsReceivedCents: 0,
+      entryRedFlags: [],
+      entryDay: 1,
+    };
+    expect(parseAndValidateSession(serializeSession(badPos)).ok).toBe(false);
+  });
 });

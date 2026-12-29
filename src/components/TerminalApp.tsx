@@ -135,7 +135,7 @@ export function TerminalApp() {
   useEffect(() => {
     let cancelled = false;
     loadSessionFromDevice().then((loaded) => {
-      if (cancelled) return;
+      if (cancelled || hasHydratedRef.current) return;
       hasHydratedRef.current = true;
       if (!loaded) return;
 
@@ -273,7 +273,7 @@ export function TerminalApp() {
     document.body.appendChild(a);
     a.click();
     a.remove();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }, [buildSavePayload]);
 
   const handleImportSave = useCallback((rawJson: string): string | null => {
@@ -293,8 +293,9 @@ export function TerminalApp() {
     setAfkBriefing(null);
     setIsFirstLaunch(false);
     setOnboardingPhase("DONE");
-    void saveSessionToDevice({ ...loaded, savedAtMs: Date.now() }).then((ok) => {
-      if (ok) setLastSavedAtMs(Date.now());
+    const savedAtMs = Date.now();
+    void saveSessionToDevice({ ...loaded, savedAtMs }).then((ok) => {
+      if (ok) setLastSavedAtMs(savedAtMs);
     });
     return null;
   }, []);
