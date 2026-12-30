@@ -10,6 +10,7 @@ import {
   GraduationCap,
   HardDrive,
   Map,
+  Receipt,
   RefreshCw,
   Shield,
   Trash2,
@@ -18,7 +19,8 @@ import {
 } from "lucide-react";
 import type { GameMode } from "@/engine/academy";
 import { CURRENCY_CONFIGS, SUPPORTED_CURRENCIES, type CurrencyCode } from "@/engine/currency";
-import type { ClockMode } from "@/engine/types";
+import { TAX_REGIMES_BY_CURRENCY } from "@/engine/taxes";
+import type { ClockMode, TaxConfig } from "@/engine/types";
 import { BrandMark } from "./BrandMark";
 
 interface SettingsModalProps {
@@ -28,10 +30,12 @@ interface SettingsModalProps {
   maxOfflineDaysCap: number | null;
   paceMultiplier: 0.5 | 1 | 2;
   currency: CurrencyCode;
+  taxConfig: TaxConfig;
   lastSavedAtMs: number | null;
   onUpdateClock: (clockMode: ClockMode, maxOfflineDaysCap: number | null) => void;
   onUpdatePace: (pace: 0.5 | 1 | 2) => void;
   onUpdateCurrency: (currency: CurrencyCode) => void;
+  onToggleTaxes: (enabled: boolean) => void;
   onSwitchMode: (targetMode: GameMode) => void;
   onExportSave: () => void;
   onImportSave: (rawJson: string) => string | null;
@@ -60,10 +64,12 @@ export function SettingsModal({
   maxOfflineDaysCap,
   paceMultiplier,
   currency,
+  taxConfig,
   lastSavedAtMs,
   onUpdateClock,
   onUpdatePace,
   onUpdateCurrency,
+  onToggleTaxes,
   onSwitchMode,
   onExportSave,
   onImportSave,
@@ -328,6 +334,83 @@ export function SettingsModal({
             Applies realistic FX scaling ({CURRENCY_CONFIGS[currency].name}) across all prices,
             filings, and portfolio totals without altering simulation math.
           </p>
+        </div>
+
+        {/* 3b. Realistic Taxes & Trade Friction */}
+        <div className="mt-4 space-y-2.5 border-t border-white/[0.08] pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-[#8B95A5]">
+              <Receipt className="h-3.5 w-3.5 text-accent" />
+              Realistic Taxes &amp; Levies
+            </div>
+            <span className="font-mono text-[11px] text-[#8B95A5]">
+              {TAX_REGIMES_BY_CURRENCY[currency].label}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-white/[0.08] bg-surface/60 px-3.5 py-2.5">
+            <div className="text-xs">
+              <div className="font-semibold text-white">
+                {taxConfig.enabled ? "Enabled (Realistic)" : "Disabled (Tax-Free)"}
+              </div>
+              <div className="mt-0.5 text-[11px] text-[#8B95A5]">
+                Applies STCG/LTCG on gains, 0.10% levy, dividend withholding &amp; loss carryforward.
+              </div>
+            </div>
+            <div
+              className="flex shrink-0 items-center rounded-md border border-white/[0.08] bg-canvas p-0.5"
+              role="group"
+              aria-label="Realistic taxes toggle"
+            >
+              <button
+                type="button"
+                aria-pressed={taxConfig.enabled}
+                onClick={() => onToggleTaxes(true)}
+                className={`rounded px-2.5 py-1 text-xs font-semibold transition-colors ${
+                  taxConfig.enabled
+                    ? "bg-accent text-[#081018]"
+                    : "text-[#8B95A5] hover:text-white"
+                }`}
+              >
+                On
+              </button>
+              <button
+                type="button"
+                aria-pressed={!taxConfig.enabled}
+                onClick={() => onToggleTaxes(false)}
+                className={`rounded px-2.5 py-1 text-xs font-semibold transition-colors ${
+                  !taxConfig.enabled
+                    ? "bg-elevated text-white"
+                    : "text-[#8B95A5] hover:text-white"
+                }`}
+              >
+                Off
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-4 gap-1.5 font-mono text-[11px] tabular-nums">
+            <div className="rounded border border-white/[0.06] bg-surface/40 px-2 py-1.5">
+              <div className="text-[10px] text-[#8B95A5]">STCG (&lt;1y)</div>
+              <div className="mt-0.5 text-white">{(taxConfig.stcgRateBps / 100).toFixed(1)}%</div>
+            </div>
+            <div className="rounded border border-white/[0.06] bg-surface/40 px-2 py-1.5">
+              <div className="text-[10px] text-[#8B95A5]">LTCG (≥1y)</div>
+              <div className="mt-0.5 text-gain">{(taxConfig.ltcgRateBps / 100).toFixed(1)}%</div>
+            </div>
+            <div className="rounded border border-white/[0.06] bg-surface/40 px-2 py-1.5">
+              <div className="text-[10px] text-[#8B95A5]">Levy</div>
+              <div className="mt-0.5 text-white">
+                {(taxConfig.transactionLevyBps / 100).toFixed(2)}%
+              </div>
+            </div>
+            <div className="rounded border border-white/[0.06] bg-surface/40 px-2 py-1.5">
+              <div className="text-[10px] text-[#8B95A5]">Div Tax</div>
+              <div className="mt-0.5 text-white">
+                {(taxConfig.dividendTaxBps / 100).toFixed(1)}%
+              </div>
+            </div>
+          </div>
         </div>
 
         {/* 4. Local Save Data (Export / Import / Clear) */}

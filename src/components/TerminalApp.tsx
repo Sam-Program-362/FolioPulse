@@ -20,10 +20,12 @@ import {
   applyAfkCatchUp,
   buyShares,
   createInitialSimulation,
+  createTaxConfigForCurrency,
   evaluateAcademyProgress,
   formatBaseMoney,
   getCalendarDate,
   getPortfolioSummary,
+  resolveTaxConfig,
   SECTOR_LABELS,
   sellShares,
   stepTradingDay,
@@ -287,6 +289,7 @@ export function TerminalApp() {
           mode: config.clockMode,
           maxOfflineDaysCap: config.maxOfflineDaysCap,
         },
+        taxConfig: createTaxConfigForCurrency(config.currency, true),
         nowTimestampMs: Date.now(),
       });
       hasHydratedRef.current = true;
@@ -338,7 +341,28 @@ export function TerminalApp() {
 
   const handleUpdateCurrency = useCallback((nextCurrency: CurrencyCode) => {
     setCurrency(nextCurrency);
+    const curr = simRef.current;
+    const enabled = resolveTaxConfig(curr.taxConfig).enabled;
+    const updated: SimulationState = {
+      ...curr,
+      taxConfig: createTaxConfigForCurrency(nextCurrency, enabled),
+    };
+    simRef.current = updated;
+    setSim(updated);
   }, []);
+
+  const handleToggleTaxes = useCallback(
+    (enabled: boolean) => {
+      const curr = simRef.current;
+      const updated: SimulationState = {
+        ...curr,
+        taxConfig: createTaxConfigForCurrency(currency, enabled),
+      };
+      simRef.current = updated;
+      setSim(updated);
+    },
+    [currency]
+  );
 
   const handleSwitchMode = useCallback((targetMode: GameMode) => {
     setSpeed(0);
@@ -1024,6 +1048,9 @@ export function TerminalApp() {
                 company={activeCompany}
                 position={sim.portfolio.positions[activeCompany.ticker]}
                 cashCents={sim.portfolio.cashCents}
+                currentDay={sim.currentDay}
+                taxConfig={sim.taxConfig}
+                taxLossCarryforwardCents={sim.portfolio.taxLossCarryforwardCents ?? 0}
                 onBuy={handleBuy}
                 onSell={handleSell}
                 currency={currency}
@@ -1111,10 +1138,12 @@ export function TerminalApp() {
           maxOfflineDaysCap={sim.clock.maxOfflineDaysCap}
           paceMultiplier={paceMultiplier}
           currency={currency}
+          taxConfig={resolveTaxConfig(sim.taxConfig)}
           lastSavedAtMs={lastSavedAtMs}
           onUpdateClock={handleUpdateClock}
           onUpdatePace={handleUpdatePace}
           onUpdateCurrency={handleUpdateCurrency}
+          onToggleTaxes={handleToggleTaxes}
           onSwitchMode={handleSwitchMode}
           onExportSave={handleExportSave}
           onImportSave={handleImportSave}

@@ -22,13 +22,19 @@ export function PortfolioView({ sim, summary, onSelectTicker, currency = "USD" }
     <div className="space-y-6">
       {/* Holdings List */}
       <div>
-        <div className="flex items-center justify-between border-b border-white/[0.07] pb-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] pb-2.5">
           <h3 className="text-xs font-medium uppercase tracking-wider text-[#8B95A5]">
             Open Positions ({positions.length})
           </h3>
-          <span className="font-mono text-xs text-[#8B95A5] tabular-nums">
-            Dividends: {formatBaseMoney(summary.totalDividendsCents, false, currency)}
-          </span>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-[#8B95A5] tabular-nums">
+            <span>Divs: {formatBaseMoney(summary.totalDividendsCents, false, currency)}</span>
+            <span>Taxes: {formatBaseMoney(summary.totalTaxesPaidCents, false, currency)}</span>
+            {summary.taxLossCarryforwardCents > 0 && (
+              <span className="text-gain">
+                Loss Credit: {formatBaseMoney(summary.taxLossCarryforwardCents, false, currency)}
+              </span>
+            )}
+          </div>
         </div>
 
         {positions.length === 0 ? (
@@ -148,8 +154,8 @@ export function PortfolioView({ sim, summary, onSelectTicker, currency = "USD" }
           </div>
           <div className="mt-2 divide-y divide-white/[0.06] font-mono text-xs tabular-nums">
             {recentTxs.map((tx) => (
-              <div key={tx.id} className="flex items-center justify-between py-2">
-                <div className="flex items-center gap-2">
+              <div key={tx.id} className="flex items-center justify-between gap-2 py-2">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                   <span className="text-[#8B95A5]">D{tx.day}</span>
                   <span
                     className={
@@ -164,8 +170,21 @@ export function PortfolioView({ sim, summary, onSelectTicker, currency = "USD" }
                   </span>
                   <span className="text-white">{tx.ticker}</span>
                   <span className="text-[#8B95A5]">×{tx.shares}</span>
+                  {(tx.feeCents ?? 0) > 0 && (
+                    <span className="text-[10px] text-[#8B95A5]">
+                      Fee {formatBaseMoney(tx.feeCents!, false, currency)}
+                    </span>
+                  )}
+                  {(tx.taxCents ?? 0) > 0 && (
+                    <span className="text-[10px] text-warn">
+                      {tx.taxTerm ?? (tx.type === "DIVIDEND" ? "Div Tax" : "Tax")}{" "}
+                      {formatBaseMoney(tx.taxCents!, false, currency)}
+                    </span>
+                  )}
                 </div>
-                <span className="text-[#EDF2F7]">{formatBaseMoney(tx.totalCents, false, currency)}</span>
+                <span className="shrink-0 text-[#EDF2F7]">
+                  {formatBaseMoney(tx.totalCents, false, currency)}
+                </span>
               </div>
             ))}
           </div>

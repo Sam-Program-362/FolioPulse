@@ -3,12 +3,21 @@
 import { useState } from "react";
 import { AlertCircle } from "lucide-react";
 import { calcReturnPct, formatBaseMoney, type CurrencyCode } from "@/engine/currency";
-import type { CompanyState, Position } from "@/engine/types";
+import {
+  calcMaxAffordableShares,
+  estimateBuyOrder,
+  estimateSellOrder,
+  resolveTaxConfig,
+} from "@/engine/taxes";
+import type { CompanyState, Position, TaxConfig } from "@/engine/types";
 
 interface TradePanelProps {
   company: CompanyState;
   position: Position | undefined;
   cashCents: number;
+  currentDay?: number;
+  taxConfig?: TaxConfig;
+  taxLossCarryforwardCents?: number;
   onBuy: (ticker: string, shares: number) => string | null;
   onSell: (ticker: string, shares: number) => string | null;
   currency?: CurrencyCode;
@@ -16,10 +25,18 @@ interface TradePanelProps {
 
 const WHOLE_NUMBER_RE = /^\d+$/;
 
+function formatBpsPct(bps: number): string {
+  const pct = bps / 100;
+  return Number.isInteger(pct) ? `${pct}%` : `${pct.toFixed(pct * 10 % 1 === 0 ? 1 : 2)}%`;
+}
+
 export function TradePanel({
   company,
   position,
   cashCents,
+  currentDay = 1,
+  taxConfig,
+  taxLossCarryforwardCents = 0,
   onBuy,
   onSell,
   currency = "USD",
@@ -28,16 +45,32 @@ export function TradePanel({
   const [qtyInput, setQtyInput] = useState<string>("5");
   const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
+  const resolvedTax = resolveTaxConfig(taxConfig);
   const isBankrupt = company.status === "BANKRUPT";
   const maxBuyShares =
-    !isBankrupt && company.priceCents > 0 ? Math.floor(cashCents / company.priceCents) : 0;
+    !isBankrupt && company.priceCents > 0
+      ? calcMaxAffordableShares(cashCents, company.priceCents, resolvedTax)
+      : 0;
   const ownedShares = position?.shares ?? 0;
 
   const trimmed = qtyInput.trim();
   const isStrictWhole = WHOLE_NUMBER_RE.test(trimmed);
   const parsedQty = isStrictWhole ? Number(trimmed) : NaN;
   const validQty = Number.isSafeInteger(parsedQty) && parsedQty > 0 ? parsedQty : 0;
-  const orderTotalCents = validQty * company.priceCents;
+
+  const buyEst = estimateBuyOrder(company.priceCents, validQty, resolvedTax);
+  const sellQtyForPreview = position ? Math.min(validQty, position.shares) : 0;
+  const sellEst =
+    position && sellQtyForPreview > 0
+      ? estimateSellOrder({
+          priceCents: company.priceCents,
+          shares: sellQtyForPreview,
+          position,
+          currentDay,
+          taxLossCarryforwardCents,
+          taxConfig: resolvedTax,
+        })
+      : null;
 
   const marketValueCents = position && !isBankrupt ? position.shares * company.priceCents : 0;
   const unrealizedPnlCents = position ? marketValueCents - position.totalInvestedCents : 0;
@@ -50,6 +83,11 @@ export function TradePanel({
     validQty <= 0 ||
     (side === "BUY" && validQty > maxBuyShares) ||
     (side === "SELL" && validQty > ownedShares);
+
+  const cashAfterOrderCents =
+    side === "BUY"
+      ? cashCents - buyEst.totalCashOutCents
+      : cashCents + (sellEst ? sellEst.netProceedsCents : 0);
 
   const handleSubmit = () => {
     if (!isStrictWhole || validQty <= 0) {
@@ -228,26 +266,107 @@ export function TradePanel({
             </div>
           </div>
 
-          {/* Order Summary Strip */}
-          <div className="space-y-1 border-y border-white/[0.07] py-2.5 text-xs">
+          {/* Order Summary Strip with Realistic Tax & Levy Preview */}
+          <div className="space-y-1.5 border-y border-white/[0.07] py-2.5 text-xs">
             <div className="flex items-center justify-between">
               <span className="text-[#8B95A5]">
-                {side === "BUY" ? "Estimated Total" : "Estimated Proceeds"}
+                {side === "BUY" ? "Share Value" : "Gross Proceeds"}
               </span>
-              <span className="font-mono text-sm font-semibold text-white tabular-nums">
-                {formatBaseMoney(orderTotalCents, false, currency)}
-              </span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-[#8B95A5]">Cash After Order</span>
-              <span className="font-mono text-[#C2CBD8] tabular-nums">
+              <span className="font-mono text-[#EDF2F7] tabular-nums">
                 {formatBaseMoney(
-                  side === "BUY" ? cashCents - orderTotalCents : cashCents + orderTotalCents,
+                  side === "BUY" ? buyEst.grossCostCents : sellEst?.grossProceedsCents ?? 0,
                   false,
                   currency
                 )}
               </span>
             </div>
+
+            {resolvedTax.enabled ? (
+              <>
+                <div className="flex items-center justify-between">
+                  <span className="text-[#8B95A5]">
+                    Transaction Levy ({formatBpsPct(resolvedTax.transactionLevyBps)})
+                  </span>
+                  <span className="font-mono text-[#C2CBD8] tabular-nums">
+                    {formatBaseMoney(
+                      side === "BUY" ? buyEst.levyCents : sellEst?.levyCents ?? 0,
+                      false,
+                      currency
+                    )}
+                  </span>
+                </div>
+
+                {side === "SELL" && sellEst && sellEst.realizedPnlCents > 0 && (
+                  <>
+                    {sellEst.lossOffsetUsedCents > 0 && (
+                      <div className="flex items-center justify-between">
+                        <span className="text-gain">Tax-Loss Credit Applied</span>
+                        <span className="font-mono text-gain tabular-nums">
+                          -{formatBaseMoney(sellEst.lossOffsetUsedCents, false, currency)}
+                        </span>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between">
+                      <span className="text-[#8B95A5]">
+                        Est. {sellEst.taxTerm} Tax ({formatBpsPct(sellEst.effectiveRateBps)})
+                      </span>
+                      <span className="font-mono text-warn tabular-nums">
+                        -{formatBaseMoney(sellEst.capitalGainsTaxCents, false, currency)}
+                      </span>
+                    </div>
+                  </>
+                )}
+
+                {side === "SELL" && sellEst && sellEst.realizedPnlCents < 0 && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-[#8B95A5]">Tax-Loss Credit Earned</span>
+                    <span className="font-mono text-gain tabular-nums">
+                      +{formatBaseMoney(Math.abs(sellEst.realizedPnlCents), false, currency)}
+                    </span>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="flex items-center justify-between text-[11px] text-[#8B95A5]">
+                <span>Taxes &amp; Levies</span>
+                <span className="font-mono">Off (Settings)</span>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between border-t border-white/[0.06] pt-1.5">
+              <span className="font-medium text-[#C2CBD8]">
+                {side === "BUY" ? "Total Cash Out" : "Net Proceeds"}
+              </span>
+              <span className="font-mono text-sm font-semibold text-white tabular-nums">
+                {formatBaseMoney(
+                  side === "BUY" ? buyEst.totalCashOutCents : sellEst?.netProceedsCents ?? 0,
+                  false,
+                  currency
+                )}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between">
+              <span className="text-[#8B95A5]">Cash After Order</span>
+              <span className="font-mono text-[#C2CBD8] tabular-nums">
+                {formatBaseMoney(cashAfterOrderCents, false, currency)}
+              </span>
+            </div>
+
+            {resolvedTax.enabled &&
+              side === "SELL" &&
+              sellEst &&
+              sellEst.taxTerm === "STCG" &&
+              sellEst.daysUntilLongTerm > 0 && (
+                <div className="rounded border border-accent/25 bg-accent/10 px-2.5 py-1.5 text-[11px] text-[#C2CBD8]">
+                  Held {sellEst.holdDays}d · Hold{" "}
+                  <span className="font-mono font-semibold text-accent">
+                    {sellEst.daysUntilLongTerm} more day{sellEst.daysUntilLongTerm === 1 ? "" : "s"}
+                  </span>{" "}
+                  for lower Long-Term rate ({formatBpsPct(resolvedTax.ltcgRateBps)} vs{" "}
+                  {formatBpsPct(resolvedTax.stcgRateBps)}).
+                </div>
+              )}
           </div>
 
           <button

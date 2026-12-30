@@ -154,6 +154,20 @@ export interface Position {
 
 export type TransactionType = "BUY" | "SELL" | "DIVIDEND" | "BANKRUPTCY_WIPEOUT";
 
+export interface TaxConfig {
+  enabled: boolean;
+  /** Transaction levy (STT / stamp duty / regulatory fee) in basis points (10 = 0.10%) */
+  transactionLevyBps: number;
+  /** Short-Term Capital Gains rate in basis points (< longTermHoldDays) */
+  stcgRateBps: number;
+  /** Long-Term Capital Gains rate in basis points (>= longTermHoldDays) */
+  ltcgRateBps: number;
+  /** Dividend withholding tax in basis points */
+  dividendTaxBps: number;
+  /** Minimum holding period in trading days for LTCG (240 = 1 market year) */
+  longTermHoldDays: number;
+}
+
 export interface Transaction {
   id: string;
   day: number;
@@ -163,6 +177,10 @@ export interface Transaction {
   priceCents: BaseCents;
   totalCents: BaseCents;
   realizedPnlCents?: BaseCents;
+  feeCents?: BaseCents;
+  taxCents?: BaseCents;
+  taxTerm?: "STCG" | "LTCG";
+  lossOffsetUsedCents?: BaseCents;
 }
 
 export interface LossAutopsyHint {
@@ -191,6 +209,10 @@ export interface PortfolioState {
   lossAutopsies: LossAutopsyHint[];
   /** Rolling daily net worth snapshots (capped at 260 entries) */
   netWorthHistory: BaseCents[];
+  /** Cumulative transaction levies, capital gains taxes, and dividend withholding paid */
+  totalTaxesPaidCents?: BaseCents;
+  /** Carryforward credit from realized losses & bankruptcies that offsets future capital gains */
+  taxLossCarryforwardCents?: BaseCents;
 }
 
 export interface ClockConfig {
@@ -219,6 +241,8 @@ export interface SimulationState {
   companyOrder: string[];
   portfolio: PortfolioState;
   clock: ClockConfig;
+  /** Realistic equity tax & transaction levy configuration (defaults to enabled US regime) */
+  taxConfig?: TaxConfig;
   /** Rolling in-game internet wire feed (newest first, capped at 120 items) */
   wireItems: WireItem[];
   nextTxSeq: number;
@@ -254,6 +278,8 @@ export interface PortfolioSummary {
   totalUnrealizedPnlCents: BaseCents;
   totalRealizedPnlCents: BaseCents;
   totalDividendsCents: BaseCents;
+  totalTaxesPaidCents: BaseCents;
+  taxLossCarryforwardCents: BaseCents;
   totalReturnPct: number;
   sectorAllocationPct: Partial<Record<SectorId, number>>;
 }
