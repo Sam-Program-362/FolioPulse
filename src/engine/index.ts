@@ -2,14 +2,16 @@ import { createInitialCompanies } from "./companies";
 import { toBaseCents } from "./currency";
 import { seedInitialWire } from "./infoWarfare";
 import { nextInt, normalizeSeed } from "./rng";
+import { DEFAULT_TAX_CONFIG } from "./taxes";
 import { DEFAULT_CLOCK_CONFIG } from "./timeEngine";
-import type { ClockConfig, SimulationState } from "./types";
+import type { ClockConfig, SimulationState, TaxConfig } from "./types";
 
 export interface InitSimulationOptions {
   seed?: number;
   /** Optional explicit starting cash in cents; if omitted, randomized between $8,000 and $15,000 */
   startingCashCents?: number;
   clock?: Partial<Omit<ClockConfig, "lastActiveTimestampMs">>;
+  taxConfig?: Partial<TaxConfig>;
   nowTimestampMs?: number;
 }
 
@@ -58,11 +60,17 @@ export function createInitialSimulation(options: InitSimulationOptions = {}): Si
       transactions: [],
       lossAutopsies: [],
       netWorthHistory: [startingCashCents],
+      totalTaxesPaidCents: 0,
+      taxLossCarryforwardCents: 0,
     },
     clock: {
       ...DEFAULT_CLOCK_CONFIG,
       ...options.clock,
       lastActiveTimestampMs: nowMs,
+    },
+    taxConfig: {
+      ...DEFAULT_TAX_CONFIG,
+      ...options.taxConfig,
     },
     wireItems: initialWire.items,
     nextTxSeq: 1,
@@ -79,3 +87,4 @@ export * from "./marketEngine";
 export * from "./timeEngine";
 export * from "./infoWarfare";
 export * from "./academy";
+export * from "./taxes";

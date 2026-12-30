@@ -1,4 +1,5 @@
 import { calcReturnPct } from "./currency";
+import { estimateBuyOrder, estimateSellOrder, resolveTaxConfig } from "./taxes";
 import type {
   AutopsyWireClue,
   CompanyState,
@@ -220,6 +221,8 @@ export function getPortfolioSummary(state: SimulationState): PortfolioSummary {
     totalUnrealizedPnlCents,
     totalRealizedPnlCents,
     totalDividendsCents,
+    totalTaxesPaidCents: portfolio.totalTaxesPaidCents ?? 0,
+    taxLossCarryforwardCents: portfolio.taxLossCarryforwardCents ?? 0,
     totalReturnPct,
     sectorAllocationPct,
   };
@@ -241,9 +244,17 @@ export function buyShares(
     return { ok: false, error: `${ticker} is bankrupt and no longer tradable.`, state };
   }
 
-  const totalCostCents = company.priceCents * shares;
-  if (totalCostCents > state.portfolio.cashCents) {
-    return { ok: false, error: "Insufficient cash reserve for this purchase.", state };
+  const est = estimateBuyOrder(company.priceCents, shares, state.taxConfig);
+  const totalCostCents = est.grossCostCents;
+  if (est.totalCashOutCents > state.portfolio.cashCents) {
+    return {
+      ok: false,
+      error:
+        est.levyCents > 0 && est.grossCostCents <= state.portfolio.cashCents
+          ? "Insufficient cash reserve to cover share cost plus transaction levy."
+          : "Insufficient cash reserve for this purchase.",
+      state,
+    };
   }
 
   const latestReport = company.quarterlyReports[company.quarterlyReports.length - 1];
@@ -293,6 +304,7 @@ export function buyShares(
     shares,
     priceCents: company.priceCents,
     totalCents: totalCostCents,
+    ...(est.levyCents > 0 ? { feeCents: est.levyCents } : {}),
   };
 
   const nextState: SimulationState = {
@@ -300,7 +312,8 @@ export function buyShares(
     nextTxSeq: state.nextTxSeq + 1,
     portfolio: {
       ...state.portfolio,
-      cashCents: state.portfolio.cashCents - totalCostCents,
+      cashCents: state.portfolio.cashCents - est.totalCashOutCents,
+      totalTaxesPaidCents: (state.portfolio.totalTaxesPaidCents ?? 0) + est.levyCents,
       positions: {
         ...state.portfolio.positions,
         [ticker]: updatedPosition,
@@ -335,12 +348,28 @@ export function sellShares(
     return { ok: false, error: `Not enough ${ticker} shares held to sell ${shares}.`, state };
   }
 
-  const proceedsCents = company.priceCents * shares;
   const isFullExit = shares === existing.shares;
-  const costOfSoldCents = isFullExit
-    ? existing.totalInvestedCents
-    : Math.round((existing.totalInvestedCents * shares) / existing.shares);
-  const realizedPnlCents = proceedsCents - costOfSoldCents;
+  const est = estimateSellOrder({
+    priceCents: company.priceCents,
+    shares,
+    position: existing,
+    currentDay: state.currentDay,
+    taxLossCarryforwardCents: state.portfolio.taxLossCarryforwardCents ?? 0,
+    taxConfig: state.taxConfig,
+  });
+  const proceedsCents = est.grossProceedsCents;
+  const costOfSoldCents = est.costOfSoldCents;
+  const realizedPnlCents = est.realizedPnlCents;
+
+  const taxCfg = resolveTaxConfig(state.taxConfig);
+  let nextCarryforwardCents = state.portfolio.taxLossCarryforwardCents ?? 0;
+  if (taxCfg.enabled) {
+    if (realizedPnlCents < 0) {
+      nextCarryforwardCents += Math.abs(realizedPnlCents);
+    } else if (est.lossOffsetUsedCents > 0) {
+      nextCarryforwardCents = Math.max(0, nextCarryforwardCents - est.lossOffsetUsedCents);
+    }
+  }
 
   const tx: Transaction = {
     id: `tx_${state.nextTxSeq}`,
@@ -351,6 +380,12 @@ export function sellShares(
     priceCents: company.priceCents,
     totalCents: proceedsCents,
     realizedPnlCents,
+    ...(est.levyCents > 0 ? { feeCents: est.levyCents } : {}),
+    ...(est.capitalGainsTaxCents > 0 ? { taxCents: est.capitalGainsTaxCents } : {}),
+    ...(est.taxTerm && (est.capitalGainsTaxCents > 0 || est.lossOffsetUsedCents > 0)
+      ? { taxTerm: est.taxTerm }
+      : {}),
+    ...(est.lossOffsetUsedCents > 0 ? { lossOffsetUsedCents: est.lossOffsetUsedCents } : {}),
   };
 
   const nextPositions = { ...state.portfolio.positions };
@@ -390,7 +425,10 @@ export function sellShares(
     nextTxSeq: state.nextTxSeq + 1,
     portfolio: {
       ...state.portfolio,
-      cashCents: state.portfolio.cashCents + proceedsCents,
+      cashCents: state.portfolio.cashCents + est.netProceedsCents,
+      totalTaxesPaidCents:
+        (state.portfolio.totalTaxesPaidCents ?? 0) + est.levyCents + est.capitalGainsTaxCents,
+      taxLossCarryforwardCents: nextCarryforwardCents,
       positions: nextPositions,
       transactions: [...state.portfolio.transactions, tx],
       lossAutopsies: nextAutopsies,

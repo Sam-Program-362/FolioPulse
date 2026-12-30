@@ -8,6 +8,7 @@ import {
   wireItemToClue,
 } from "./portfolio";
 import { nextInt, nextNormal, nextUniform } from "./rng";
+import { calcDividendTaxCents, resolveTaxConfig } from "./taxes";
 import type {
   CompanyState,
   DayStepResult,
@@ -305,6 +306,9 @@ export function stepTradingDay(state: SimulationState): DayStepResult {
   const newAutopsies = [...state.portfolio.lossAutopsies];
   let nextTxSeq = state.nextTxSeq;
   let dividendsPaidCents = 0;
+  let nextTotalTaxesPaidCents = state.portfolio.totalTaxesPaidCents ?? 0;
+  let nextTaxLossCarryforwardCents = state.portfolio.taxLossCarryforwardCents ?? 0;
+  const taxesEnabled = resolveTaxConfig(state.taxConfig).enabled;
 
   // 3. Step every company
   for (const ticker of state.companyOrder) {
@@ -331,6 +335,9 @@ export function stepTradingDay(state: SimulationState): DayStepResult {
         const held = nextPositions[ticker];
         if (held && held.shares > 0) {
           const lossCents = -held.totalInvestedCents;
+          if (taxesEnabled) {
+            nextTaxLossCarryforwardCents += Math.abs(lossCents);
+          }
           newTransactions.push({
             id: `tx_${nextTxSeq}`,
             day: nextDay,
@@ -364,15 +371,18 @@ export function stepTradingDay(state: SimulationState): DayStepResult {
         continue;
       }
 
-      // Pay quarterly dividend to player if holding shares
+      // Pay quarterly dividend to player if holding shares (net of withholding tax)
       const held = nextPositions[ticker];
       if (held && held.shares > 0 && qRes.dividendPerShareCents > 0) {
-        const payout = qRes.dividendPerShareCents * held.shares;
-        nextCashCents += payout;
-        dividendsPaidCents += payout;
+        const grossPayout = qRes.dividendPerShareCents * held.shares;
+        const divTax = calcDividendTaxCents(grossPayout, state.taxConfig);
+        const netPayout = Math.max(0, grossPayout - divTax);
+        nextCashCents += netPayout;
+        dividendsPaidCents += netPayout;
+        nextTotalTaxesPaidCents += divTax;
         nextPositions[ticker] = {
           ...held,
-          dividendsReceivedCents: held.dividendsReceivedCents + payout,
+          dividendsReceivedCents: held.dividendsReceivedCents + netPayout,
         };
         newTransactions.push({
           id: `tx_${nextTxSeq}`,
@@ -381,7 +391,8 @@ export function stepTradingDay(state: SimulationState): DayStepResult {
           ticker,
           shares: held.shares,
           priceCents: qRes.dividendPerShareCents,
-          totalCents: payout,
+          totalCents: netPayout,
+          ...(divTax > 0 ? { taxCents: divTax } : {}),
         });
         nextTxSeq += 1;
       }
@@ -498,6 +509,8 @@ export function stepTradingDay(state: SimulationState): DayStepResult {
     portfolio: {
       ...state.portfolio,
       cashCents: nextCashCents,
+      totalTaxesPaidCents: nextTotalTaxesPaidCents,
+      taxLossCarryforwardCents: nextTaxLossCarryforwardCents,
       positions: nextPositions,
       transactions:
         newTransactions.length > 0

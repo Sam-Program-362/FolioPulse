@@ -14,6 +14,7 @@ describe("portfolio ledger, loss-only autopsies, and time engine", () => {
     let sim = createInitialSimulation({
       seed: 19,
       startingCashCents: toBaseCents(20_000),
+      taxConfig: { enabled: false },
       nowTimestampMs: 1_700_000_000_000,
     });
 

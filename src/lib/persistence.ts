@@ -237,7 +237,9 @@ export function parseAndValidateSession(
     !Array.isArray(pf.transactions) ||
     !Array.isArray(pf.lossAutopsies) ||
     !Array.isArray(pf.netWorthHistory) ||
-    !pf.netWorthHistory.every((n) => isFiniteInt(n) && n >= 0)
+    !pf.netWorthHistory.every((n) => isFiniteInt(n) && n >= 0) ||
+    (pf.totalTaxesPaidCents !== undefined && (!isFiniteInt(pf.totalTaxesPaidCents) || pf.totalTaxesPaidCents < 0)) ||
+    (pf.taxLossCarryforwardCents !== undefined && (!isFiniteInt(pf.taxLossCarryforwardCents) || pf.taxLossCarryforwardCents < 0))
   ) {
     return { ok: false, error: "Corrupted portfolio balances or ledger in save file." };
   }
@@ -279,7 +281,11 @@ export function parseAndValidateSession(
       typeof tx.ticker !== "string" ||
       !isFiniteInt(tx.shares) ||
       !isFiniteInt(tx.priceCents) ||
-      !isFiniteInt(tx.totalCents)
+      !isFiniteInt(tx.totalCents) ||
+      (tx.feeCents !== undefined && (!isFiniteInt(tx.feeCents) || tx.feeCents < 0)) ||
+      (tx.taxCents !== undefined && (!isFiniteInt(tx.taxCents) || tx.taxCents < 0)) ||
+      (tx.lossOffsetUsedCents !== undefined && (!isFiniteInt(tx.lossOffsetUsedCents) || tx.lossOffsetUsedCents < 0)) ||
+      (tx.taxTerm !== undefined && tx.taxTerm !== "STCG" && tx.taxTerm !== "LTCG")
     ) {
       return { ok: false, error: "Corrupted transaction ledger entry in save file." };
     }
@@ -323,6 +329,30 @@ export function parseAndValidateSession(
     clk.lastActiveTimestampMs < MIN_VALID_TIMESTAMP_MS
   ) {
     return { ok: false, error: "Invalid clock configuration in save file." };
+  }
+
+  if (sim.taxConfig !== undefined) {
+    if (
+      !isPlainRecord(sim.taxConfig) ||
+      typeof sim.taxConfig.enabled !== "boolean" ||
+      !isFiniteInt(sim.taxConfig.transactionLevyBps) ||
+      sim.taxConfig.transactionLevyBps < 0 ||
+      sim.taxConfig.transactionLevyBps > 1000 ||
+      !isFiniteInt(sim.taxConfig.stcgRateBps) ||
+      sim.taxConfig.stcgRateBps < 0 ||
+      sim.taxConfig.stcgRateBps > 6000 ||
+      !isFiniteInt(sim.taxConfig.ltcgRateBps) ||
+      sim.taxConfig.ltcgRateBps < 0 ||
+      sim.taxConfig.ltcgRateBps > 6000 ||
+      !isFiniteInt(sim.taxConfig.dividendTaxBps) ||
+      sim.taxConfig.dividendTaxBps < 0 ||
+      sim.taxConfig.dividendTaxBps > 6000 ||
+      !isFiniteInt(sim.taxConfig.longTermHoldDays) ||
+      sim.taxConfig.longTermHoldDays < 1 ||
+      sim.taxConfig.longTermHoldDays > 2400
+    ) {
+      return { ok: false, error: "Invalid tax configuration in save file." };
+    }
   }
 
   if (!Array.isArray(sim.wireItems)) {
