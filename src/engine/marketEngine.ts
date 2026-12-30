@@ -463,7 +463,9 @@ export function stepTradingDay(state: SimulationState): DayStepResult {
     dividendsPaidCents,
     nextWireSeq: state.nextWireSeq,
     rngState: rng,
-    recentWireItems: state.wireItems.slice(0, 20),
+    recentWireItems: state.wireItems.slice(0, 35),
+    activeStoryArcs: state.activeStoryArcs ?? [],
+    nextArcSeq: state.nextArcSeq ?? 1,
   });
   rng = wireRes.rngState;
 
@@ -504,8 +506,10 @@ export function stepTradingDay(state: SimulationState): DayStepResult {
     interestRateBps,
     companies: nextCompanies,
     wireItems: nextWireItems,
+    activeStoryArcs: wireRes.activeStoryArcs,
     nextTxSeq,
     nextWireSeq: wireRes.nextWireSeq,
+    nextArcSeq: wireRes.nextArcSeq,
     portfolio: {
       ...state.portfolio,
       cashCents: nextCashCents,

@@ -49,6 +49,33 @@ export type WireTruth =
   | "REAL_LEAK"
   | "DELAYED_DISCLOSURE";
 
+export type WireCategory =
+  | "SECTOR_CATALYST"
+  | "STORY_ARC"
+  | "EARNINGS_CALENDAR"
+  | "MACRO"
+  | "INFO_WARFARE";
+
+export type StoryArcKind =
+  | "PRODUCT_LAUNCH"
+  | "SUPPLY_SHOCK"
+  | "DEBT_CRUNCH"
+  | "CLINICAL_TRIAL"
+  | "REGULATORY_REVIEW"
+  | "CONTRACT_WIN";
+
+export interface ActiveStoryArc {
+  id: string;
+  kind: StoryArcKind;
+  ticker: string;
+  sector: SectorId;
+  startDay: number;
+  nextBeatDay: number;
+  currentBeat: number;
+  totalBeats: 2 | 3;
+  outcome: "POSITIVE" | "NEGATIVE";
+}
+
 export interface WireItem {
   id: string;
   day: number;
@@ -65,6 +92,15 @@ export interface WireItem {
   sentimentImpulse: number;
   /** Immediate hype impulse applied to target company (0..+0.4) */
   hypeImpulse: number;
+  /** Template identifier used for 30-item anti-repeat cooldown */
+  templateId?: string;
+  /** Optional story-arc metadata for multi-day developing storylines */
+  arcId?: string;
+  arcBeat?: number;
+  arcTotalBeats?: number;
+  category?: WireCategory;
+  /** Optional BaseCents tokens (e.g. {{price}}, {{cash}}) rendered in active display currency */
+  moneyTokens?: Record<string, BaseCents>;
 }
 
 export interface AutopsyWireClue {
@@ -245,8 +281,11 @@ export interface SimulationState {
   taxConfig?: TaxConfig;
   /** Rolling in-game internet wire feed (newest first, capped at 120 items) */
   wireItems: WireItem[];
+  /** Developing 2-3 beat multi-day story arcs */
+  activeStoryArcs?: ActiveStoryArc[];
   nextTxSeq: number;
   nextWireSeq: number;
+  nextArcSeq?: number;
 }
 
 export interface AfkMover {

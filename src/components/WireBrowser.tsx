@@ -2,25 +2,41 @@
 
 import { useMemo, useState } from "react";
 import {
+  Calendar,
   ChevronDown,
   ChevronRight,
   FileText,
+  GitBranch,
   Globe,
   MessageSquare,
   Newspaper,
   Search,
   Sparkles,
 } from "lucide-react";
-import type { WireChannel, WireItem } from "@/engine/types";
+import { SECTOR_LABELS } from "@/engine/companies";
+import type { CurrencyCode } from "@/engine/currency";
+import { formatWireText } from "@/engine/newsArcs";
+import type { ActiveStoryArc, StoryArcKind, WireChannel, WireItem } from "@/engine/types";
 
 interface WireBrowserProps {
   wireItems: WireItem[];
   currentDay: number;
   selectedTicker: string;
   onInspectTicker: (ticker: string, openFilings?: boolean) => void;
+  currency?: CurrencyCode;
+  activeStoryArcs?: readonly ActiveStoryArc[];
 }
 
 type ChannelFilter = "ALL" | WireChannel;
+
+const ARC_KIND_LABELS: Record<StoryArcKind, string> = {
+  PRODUCT_LAUNCH: "Product Launch",
+  SUPPLY_SHOCK: "Supply Shock",
+  DEBT_CRUNCH: "Credit Watch",
+  CLINICAL_TRIAL: "Clinical Trial",
+  REGULATORY_REVIEW: "Compliance Review",
+  CONTRACT_WIN: "Contract Tender",
+};
 
 const CHANNEL_META: Record<
   WireChannel,
@@ -65,6 +81,8 @@ export function WireBrowser({
   currentDay,
   selectedTicker,
   onInspectTicker,
+  currency = "USD",
+  activeStoryArcs = [],
 }: WireBrowserProps) {
   const [channelFilter, setChannelFilter] = useState<ChannelFilter>("ALL");
   const [onlySelectedTicker, setOnlySelectedTicker] = useState<boolean>(false);
@@ -77,15 +95,17 @@ export function WireBrowser({
       if (channelFilter !== "ALL" && item.channel !== channelFilter) return false;
       if (onlySelectedTicker && item.ticker !== selectedTicker) return false;
       if (!q) return true;
+      const headline = formatWireText(item.headline, item.moneyTokens, currency).toLowerCase();
+      const body = formatWireText(item.body, item.moneyTokens, currency).toLowerCase();
       return (
-        item.headline.toLowerCase().includes(q) ||
-        item.body.toLowerCase().includes(q) ||
+        headline.includes(q) ||
+        body.includes(q) ||
         item.sourceName.toLowerCase().includes(q) ||
         item.sourceHandle.toLowerCase().includes(q) ||
         (item.ticker?.toLowerCase().includes(q) ?? false)
       );
     });
-  }, [wireItems, channelFilter, onlySelectedTicker, selectedTicker, searchQuery]);
+  }, [wireItems, channelFilter, onlySelectedTicker, selectedTicker, searchQuery, currency]);
 
   return (
     <div className="flex h-full flex-col">
@@ -153,6 +173,29 @@ export function WireBrowser({
             );
           })}
         </div>
+
+        {activeStoryArcs.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-white/[0.06] pt-2">
+            <span className="inline-flex items-center gap-1 text-[10px] font-medium uppercase tracking-wider text-[#8B95A5]">
+              <GitBranch className="h-3 w-3 text-accent" />
+              Developing
+            </span>
+            {activeStoryArcs.map((arc) => (
+              <button
+                key={arc.id}
+                type="button"
+                onClick={() => onInspectTicker(arc.ticker, false)}
+                className="inline-flex items-center gap-1 rounded border border-accent/25 bg-accent/10 px-2 py-0.5 font-mono text-[10px] text-accent transition-colors hover:bg-accent/20"
+              >
+                <span>${arc.ticker}</span>
+                <span className="text-[#C2CBD8]">{ARC_KIND_LABELS[arc.kind]}</span>
+                <span>
+                  ({arc.currentBeat}/{arc.totalBeats})
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Feed Stream */}
@@ -161,14 +204,33 @@ export function WireBrowser({
           const meta = CHANNEL_META[item.channel];
           const Icon = meta.icon;
           const isExpanded = expandedId === item.id;
+          const renderedHeadline = formatWireText(item.headline, item.moneyTokens, currency);
+          const renderedBody = formatWireText(item.body, item.moneyTokens, currency);
 
           return (
             <article key={item.id} className="px-4 py-3.5 transition-colors hover:bg-surface/40 sm:px-5">
               <div className="flex items-center justify-between gap-2 text-[11px]">
-                <div className="flex min-w-0 items-center gap-1.5">
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                   <Icon className={`h-3 w-3 shrink-0 ${meta.tone}`} />
                   <span className={`font-medium ${meta.tone}`}>{meta.badge}</span>
                   <span className="truncate text-[#8B95A5]">· {item.sourceHandle}</span>
+                  {item.arcId && item.arcBeat && item.arcTotalBeats && (
+                    <span className="inline-flex items-center gap-1 rounded border border-accent/30 bg-accent/10 px-1.5 py-0.5 font-mono text-[10px] text-accent">
+                      <GitBranch className="h-2.5 w-2.5" />
+                      Arc {item.arcBeat}/{item.arcTotalBeats}
+                    </span>
+                  )}
+                  {item.category === "SECTOR_CATALYST" && item.sector && (
+                    <span className="rounded border border-white/[0.08] bg-surface px-1.5 py-0.5 text-[10px] text-[#9AA5B4]">
+                      {SECTOR_LABELS[item.sector]}
+                    </span>
+                  )}
+                  {item.category === "EARNINGS_CALENDAR" && (
+                    <span className="inline-flex items-center gap-1 rounded border border-white/[0.08] bg-surface px-1.5 py-0.5 text-[10px] text-[#C2CBD8]">
+                      <Calendar className="h-2.5 w-2.5 text-accent" />
+                      Calendar
+                    </span>
+                  )}
                 </div>
                 <span className="shrink-0 font-mono text-[#8B95A5] tabular-nums">
                   Day {item.day}
@@ -183,7 +245,7 @@ export function WireBrowser({
                 className="mt-1.5 flex w-full items-start justify-between gap-2 text-left"
               >
                 <span className="text-xs font-medium leading-snug text-[#EDF2F7]">
-                  {item.headline}
+                  {renderedHeadline}
                 </span>
                 <ChevronDown
                   className={`mt-0.5 h-3.5 w-3.5 shrink-0 text-[#8B95A5] transition-transform ${
@@ -197,7 +259,7 @@ export function WireBrowser({
                   id={`wire-body-${item.id}`}
                   className="mt-2 space-y-2.5 border-l-2 border-white/[0.08] pl-3"
                 >
-                  <p className="text-xs leading-relaxed text-[#B4BECC]">{item.body}</p>
+                  <p className="text-xs leading-relaxed text-[#B4BECC]">{renderedBody}</p>
                   {item.channel !== "FILING" && item.ticker && (
                     <p className="text-[11px] text-[#8B95A5]">
                       Tip: Always verify claims against official Quarterly Filings before buying.
