@@ -73,8 +73,10 @@ export function createInitialSimulation(options: InitSimulationOptions = {}): Si
       ...options.taxConfig,
     },
     wireItems: initialWire.items,
+    activeStoryArcs: [],
     nextTxSeq: 1,
     nextWireSeq: initialWire.nextWireSeq,
+    nextArcSeq: 1,
   };
 }
 
@@ -88,3 +90,4 @@ export * from "./timeEngine";
 export * from "./infoWarfare";
 export * from "./academy";
 export * from "./taxes";
+export * from "./newsArcs";

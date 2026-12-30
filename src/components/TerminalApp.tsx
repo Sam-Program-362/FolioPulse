@@ -167,7 +167,10 @@ export function TerminalApp() {
       hasHydratedRef.current = true;
       if (!loaded) return;
 
-      let hydratedSim = loaded.sim;
+      const loadedCurrency = loaded.currency ?? "USD";
+      let hydratedSim = loaded.sim.taxConfig
+        ? loaded.sim
+        : { ...loaded.sim, taxConfig: createTaxConfigForCurrency(loadedCurrency, true) };
       let loadedBriefing: AfkBriefing | null = null;
       if (hydratedSim.clock.mode === "AFK_LIVING") {
         const res = applyAfkCatchUp(hydratedSim, Date.now());
@@ -423,9 +426,13 @@ export function TerminalApp() {
       return res.error;
     }
     const loaded = res.data;
+    const loadedCurrency = loaded.currency ?? "USD";
+    const hydratedSim = loaded.sim.taxConfig
+      ? loaded.sim
+      : { ...loaded.sim, taxConfig: createTaxConfigForCurrency(loadedCurrency, true) };
     hasHydratedRef.current = true;
-    simRef.current = loaded.sim;
-    setSim(loaded.sim);
+    simRef.current = hydratedSim;
+    setSim(hydratedSim);
     setGameMode(loaded.gameMode);
     setPendingModeSelect(loaded.gameMode);
     setPaceMultiplier(loaded.paceMultiplier);
@@ -1079,6 +1086,8 @@ export function TerminalApp() {
             currentDay={sim.currentDay}
             selectedTicker={activeCompany.ticker}
             onInspectTicker={selectCompany}
+            currency={currency}
+            activeStoryArcs={sim.activeStoryArcs ?? []}
           />
         </aside>
       </main>

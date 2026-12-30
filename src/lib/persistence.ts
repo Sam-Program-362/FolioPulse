@@ -50,6 +50,23 @@ const VALID_WIRE_TRUTHS = new Set([
   "DELAYED_DISCLOSURE",
 ]);
 
+const VALID_WIRE_CATEGORIES = new Set([
+  "SECTOR_CATALYST",
+  "STORY_ARC",
+  "EARNINGS_CALENDAR",
+  "MACRO",
+  "INFO_WARFARE",
+]);
+
+const VALID_ARC_KINDS = new Set([
+  "PRODUCT_LAUNCH",
+  "SUPPLY_SHOCK",
+  "DEBT_CRUNCH",
+  "CLINICAL_TRIAL",
+  "REGULATORY_REVIEW",
+  "CONTRACT_WIN",
+]);
+
 const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 function isPlainRecord(val: unknown): val is Record<string, unknown> {
@@ -368,9 +385,48 @@ export function parseAndValidateSession(
       typeof w.truth !== "string" ||
       !VALID_WIRE_TRUTHS.has(w.truth) ||
       typeof w.headline !== "string" ||
-      typeof w.body !== "string"
+      typeof w.body !== "string" ||
+      (w.templateId !== undefined && typeof w.templateId !== "string") ||
+      (w.arcId !== undefined && typeof w.arcId !== "string") ||
+      (w.arcBeat !== undefined && (!isFiniteInt(w.arcBeat) || w.arcBeat < 1 || w.arcBeat > 5)) ||
+      (w.arcTotalBeats !== undefined && (!isFiniteInt(w.arcTotalBeats) || w.arcTotalBeats < 1 || w.arcTotalBeats > 5)) ||
+      (w.category !== undefined && (typeof w.category !== "string" || !VALID_WIRE_CATEGORIES.has(w.category))) ||
+      (w.moneyTokens !== undefined &&
+        (!isPlainRecord(w.moneyTokens) ||
+          !Object.values(w.moneyTokens).every((v) => isFiniteInt(v))))
     ) {
       return { ok: false, error: "Corrupted wire feed entry in save file." };
+    }
+  }
+
+  if (sim.nextArcSeq !== undefined && (!isFiniteInt(sim.nextArcSeq) || sim.nextArcSeq < 1)) {
+    return { ok: false, error: "Invalid story arc counter in save file." };
+  }
+
+  if (sim.activeStoryArcs !== undefined) {
+    if (!Array.isArray(sim.activeStoryArcs)) {
+      return { ok: false, error: "Invalid activeStoryArcs array in save file." };
+    }
+    for (const arc of sim.activeStoryArcs) {
+      if (
+        !isPlainRecord(arc) ||
+        typeof arc.id !== "string" ||
+        typeof arc.kind !== "string" ||
+        !VALID_ARC_KINDS.has(arc.kind) ||
+        typeof arc.ticker !== "string" ||
+        typeof arc.sector !== "string" ||
+        !VALID_SECTORS.has(arc.sector as SectorId) ||
+        !isFiniteInt(arc.startDay) ||
+        arc.startDay < 1 ||
+        !isFiniteInt(arc.nextBeatDay) ||
+        arc.nextBeatDay < 1 ||
+        !isFiniteInt(arc.currentBeat) ||
+        arc.currentBeat < 1 ||
+        (arc.totalBeats !== 2 && arc.totalBeats !== 3) ||
+        (arc.outcome !== "POSITIVE" && arc.outcome !== "NEGATIVE")
+      ) {
+        return { ok: false, error: "Corrupted story arc entry in save file." };
+      }
     }
   }
 
