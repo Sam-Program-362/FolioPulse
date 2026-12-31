@@ -4,7 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   Briefcase,
+  Calendar,
   Clock,
+  Filter,
   Compass,
   FileText,
   Globe,
@@ -21,15 +23,20 @@ import {
   applyAfkCatchUp,
   buyEtfShares,
   buyShares,
+  calcAnnualDividendYieldPct,
   cancelLimitOrder,
   createInitialSimulation,
   createTaxConfigForCurrency,
   evaluateAcademyProgress,
   formatBaseMoney,
   getCalendarDate,
+  getNextEarningsCountdown,
   getPortfolioSummary,
+  getScreenerMetricBadge,
+  matchesScreenerPreset,
   placeLimitOrder,
   resolveTaxConfig,
+  SCREENER_PRESETS,
   SECTOR_LABELS,
   sellEtfShares,
   sellShares,
@@ -45,6 +52,7 @@ import type {
   ClockMode,
   ClockSpeed,
   MacroPhase,
+  ScreenerPresetId,
   SectorId,
   SimulationState,
 } from "@/engine/types";
@@ -136,6 +144,7 @@ export function TerminalApp() {
 
   const [deskTab, setDeskTab] = useState<DeskSubTab>("trade");
   const [sectorFilter, setSectorFilter] = useState<WatchlistFilter>("ALL");
+  const [screenerPreset, setScreenerPreset] = useState<ScreenerPresetId>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [speed, setSpeed] = useState<ClockSpeed>(0);
   const [gameMode, setGameMode] = useState<GameMode>("ACADEMY");
@@ -480,8 +489,10 @@ export function TerminalApp() {
   }, []);
 
   const cal = useMemo(() => getCalendarDate(sim.currentDay), [sim.currentDay]);
+  const earningsCountdown = useMemo(() => getNextEarningsCountdown(sim.currentDay), [sim.currentDay]);
   const activeCompany = sim.companies[selectedTicker] ?? sim.companies[sim.companyOrder[0]];
   const latestReport = activeCompany.quarterlyReports[activeCompany.quarterlyReports.length - 1];
+  const activeCompanyYieldPct = useMemo(() => calcAnnualDividendYieldPct(activeCompany), [activeCompany]);
   const pinnedWatchlist = sim.watchlist ?? [];
 
   const dayChangePct =
@@ -501,6 +512,9 @@ export function TerminalApp() {
       if (sectorFilter !== "ALL" && sectorFilter !== "PINNED" && co.sector !== sectorFilter) {
         return false;
       }
+      if (screenerPreset !== "ALL" && !matchesScreenerPreset(co, screenerPreset)) {
+        return false;
+      }
       if (!q) return true;
       return (
         co.ticker.toLowerCase().includes(q) ||
@@ -508,7 +522,7 @@ export function TerminalApp() {
         SECTOR_LABELS[co.sector].toLowerCase().includes(q)
       );
     });
-  }, [sim.companyOrder, sim.companies, sim.watchlist, sectorFilter, searchQuery]);
+  }, [sim.companyOrder, sim.companies, sim.watchlist, sectorFilter, screenerPreset, searchQuery]);
 
   const handleBuy = useCallback((ticker: string, shares: number): string | null => {
     const prev = simRef.current;
@@ -911,6 +925,44 @@ export function TerminalApp() {
                   );
                 })}
               </div>
+
+              {/* Fundamental Screener Presets */}
+              <div className="border-t border-white/[0.06] pt-2">
+                <div className="mb-1 flex items-center justify-between text-[10px] uppercase tracking-wider text-[#7A8494]">
+                  <span className="inline-flex items-center gap-1">
+                    <Filter className="h-2.5 w-2.5 text-accent" />
+                    Screener
+                  </span>
+                  {screenerPreset !== "ALL" && (
+                    <span className="font-mono text-accent">{filteredTickers.length} match</span>
+                  )}
+                </div>
+                <div
+                  className="flex flex-wrap items-center gap-1"
+                  role="group"
+                  aria-label="Fundamental screener filter"
+                >
+                  {SCREENER_PRESETS.map((preset) => {
+                    const active = screenerPreset === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        aria-pressed={active}
+                        title={preset.description}
+                        onClick={() => setScreenerPreset(preset.id)}
+                        className={`rounded px-1.5 py-0.5 font-mono text-[10px] transition-colors ${
+                          active
+                            ? "bg-accent/20 font-semibold text-accent"
+                            : "bg-surface/60 text-[#8B95A5] hover:text-[#EDF2F7]"
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
 
             <div className="flex-1 divide-y divide-white/[0.06] overflow-y-auto">
@@ -919,6 +971,7 @@ export function TerminalApp() {
                 const isSelected = co.ticker === activeCompany.ticker;
                 const isPinned = pinnedWatchlist.includes(ticker);
                 const held = sim.portfolio.positions[ticker];
+                const screenerBadge = getScreenerMetricBadge(co, screenerPreset);
                 const chg =
                   co.status === "ACTIVE" && co.prevDayPriceCents > 0
                     ? ((co.priceCents - co.prevDayPriceCents) / co.prevDayPriceCents) * 100
@@ -960,6 +1013,11 @@ export function TerminalApp() {
                               {held.shares}sh
                             </span>
                           )}
+                          {screenerBadge && (
+                            <span className="rounded bg-accent/15 px-1 py-0.5 font-mono text-[9px] text-accent">
+                              {screenerBadge}
+                            </span>
+                          )}
                           {co.status === "BANKRUPT" && (
                             <span className="font-mono text-[10px] text-loss">BANKRUPT</span>
                           )}
@@ -991,8 +1049,10 @@ export function TerminalApp() {
 
               {filteredTickers.length === 0 && (
                 <div className="px-4 py-8 text-center text-xs text-[#8B95A5]">
-                  {sectorFilter === "PINNED"
+                  {sectorFilter === "PINNED" && pinnedWatchlist.length === 0
                     ? "No pinned tickers yet. Tap the star beside any company to pin it here."
+                    : screenerPreset !== "ALL"
+                    ? "No companies match the active screener & sector filters."
                     : `No companies match "${searchQuery}".`}
                 </div>
               )}
@@ -1033,6 +1093,19 @@ export function TerminalApp() {
                 <p className="mt-0.5 text-xs text-[#8B95A5]">
                   {SECTOR_LABELS[activeCompany.sector]} · Founded {activeCompany.foundedYear}
                 </p>
+                {activeCompany.status === "ACTIVE" && (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5 font-mono text-[10px] tabular-nums">
+                    <span className="inline-flex items-center gap-1 rounded bg-surface px-1.5 py-0.5 text-[#C2CBD8]">
+                      <Calendar className="h-2.5 w-2.5 text-accent" />
+                      Earnings in {earningsCountdown.daysRemaining}d ({earningsCountdown.nextQuarterLabel})
+                    </span>
+                    {activeCompanyYieldPct > 0 && (
+                      <span className="rounded bg-gain/10 px-1.5 py-0.5 text-gain">
+                        Ex-Div in {earningsCountdown.daysRemaining}d · {activeCompanyYieldPct.toFixed(1)}% yield
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="shrink-0 text-right font-mono tabular-nums">

@@ -399,6 +399,34 @@ export function parseAndValidateSession(
     return { ok: false, error: "Invalid limit order counter in save file." };
   }
 
+  if (sim.corporateActions !== undefined) {
+    const validTypes = new Set(["BUYBACK", "DIVIDEND_HIKE", "DIVIDEND_CUT", "STOCK_SPLIT"]);
+    if (!Array.isArray(sim.corporateActions) || sim.corporateActions.length > 80) {
+      return { ok: false, error: "Invalid corporate actions list in save file." };
+    }
+    for (const ev of sim.corporateActions) {
+      if (
+        !isPlainRecord(ev) ||
+        typeof ev.id !== "string" ||
+        !isFiniteInt(ev.day) ||
+        ev.day < 1 ||
+        typeof ev.ticker !== "string" ||
+        !validTypes.has(ev.type as string) ||
+        typeof ev.summary !== "string" ||
+        (ev.detailValue !== undefined && !isFiniteNum(ev.detailValue))
+      ) {
+        return { ok: false, error: "Corrupted corporate action record in save file." };
+      }
+    }
+  }
+
+  if (
+    sim.nextCorporateActionSeq !== undefined &&
+    (!isFiniteInt(sim.nextCorporateActionSeq) || sim.nextCorporateActionSeq < 1)
+  ) {
+    return { ok: false, error: "Invalid corporate action counter in save file." };
+  }
+
   // Validate clock thoroughly (prevents epoch-0 AFK DoS loops)
   if (!isPlainRecord(sim.clock)) {
     return { ok: false, error: "Missing clock configuration in save file." };

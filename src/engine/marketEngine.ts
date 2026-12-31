@@ -1,4 +1,8 @@
 import { computeIntrinsicValueCents, detectReportRedFlags } from "./companies";
+import {
+  evaluateQuarterlyCorporateActions,
+  MAX_CORPORATE_ACTIONS_HISTORY,
+} from "./corporateActions";
 import { generateDailyWire, MAX_WIRE_ITEMS } from "./infoWarfare";
 import { processPendingLimitOrders, stepBenchmark } from "./investingTools";
 import { toBaseCents } from "./currency";
@@ -12,12 +16,15 @@ import { nextInt, nextNormal, nextUniform } from "./rng";
 import { calcDividendTaxCents, resolveTaxConfig } from "./taxes";
 import type {
   CompanyState,
+  CorporateActionEvent,
   DayStepResult,
+  LimitOrder,
   MacroPhase,
   QuarterlyReport,
   SectorId,
   SimulationState,
   Transaction,
+  WireItem,
 } from "./types";
 
 export const TRADING_DAYS_PER_WEEK = 5;
@@ -303,9 +310,15 @@ export function stepTradingDay(state: SimulationState): DayStepResult {
 
   let nextCashCents = state.portfolio.cashCents;
   const nextPositions = { ...state.portfolio.positions };
+  let nextLimitOrders: LimitOrder[] = [...(state.portfolio.limitOrders ?? [])];
   const newTransactions: Transaction[] = [];
   const newAutopsies = [...state.portfolio.lossAutopsies];
+  const corporateActionsTriggered: CorporateActionEvent[] = [];
+  const corporateActionWireItems: WireItem[] = [];
+  let benchmarkBaseAdjustment = 0;
   let nextTxSeq = state.nextTxSeq;
+  let nextWireSeq = state.nextWireSeq;
+  let nextActionSeq = state.nextCorporateActionSeq ?? 1;
   let dividendsPaidCents = 0;
   let nextTotalTaxesPaidCents = state.portfolio.totalTaxesPaidCents ?? 0;
   let nextTaxLossCarryforwardCents = state.portfolio.taxLossCarryforwardCents ?? 0;
@@ -412,6 +425,33 @@ export function stepTradingDay(state: SimulationState): DayStepResult {
         });
         nextTxSeq += 1;
       }
+
+      // Evaluate quarterly corporate actions (Buybacks, Dividend Hikes/Cuts, 2-for-1 Stock Splits)
+      const prevQuarterReport = orig.quarterlyReports[orig.quarterlyReports.length - 1];
+      const caRes = evaluateQuarterlyCorporateActions({
+        day: nextDay,
+        company: co,
+        prevReport: prevQuarterReport,
+        position: Object.hasOwn(nextPositions, ticker) ? nextPositions[ticker] : undefined,
+        limitOrders: nextLimitOrders,
+        companyCount: state.companyOrder.length,
+        nextActionSeq,
+        nextWireSeq,
+      });
+      co = caRes.company;
+      if (caRes.position) {
+        nextPositions[ticker] = caRes.position;
+      }
+      nextLimitOrders = caRes.limitOrders;
+      benchmarkBaseAdjustment += caRes.benchmarkBaseAdjustment;
+      nextActionSeq = caRes.nextActionSeq;
+      nextWireSeq = caRes.nextWireSeq;
+      if (caRes.events.length > 0) {
+        corporateActionsTriggered.push(...caRes.events);
+      }
+      if (caRes.wireItems.length > 0) {
+        corporateActionWireItems.push(...caRes.wireItems);
+      }
     }
 
     // Update sentiment & hype (Ornstein-Uhlenbeck mean reversion + occasional hype spikes on HYPE_TRAPs)
@@ -477,7 +517,7 @@ export function stepTradingDay(state: SimulationState): DayStepResult {
     earningsPublishedTickers,
     bankruptTickers,
     dividendsPaidCents,
-    nextWireSeq: state.nextWireSeq,
+    nextWireSeq,
     rngState: rng,
     recentWireItems: state.wireItems.slice(0, 35),
     activeStoryArcs: state.activeStoryArcs ?? [],
@@ -508,10 +548,34 @@ export function stepTradingDay(state: SimulationState): DayStepResult {
     };
   }
 
+  const combinedNewWireItems =
+    corporateActionWireItems.length > 0
+      ? [...corporateActionWireItems, ...wireRes.newItems]
+      : wireRes.newItems;
+
   const nextWireItems =
-    wireRes.newItems.length > 0
-      ? [...wireRes.newItems, ...state.wireItems].slice(0, MAX_WIRE_ITEMS)
+    combinedNewWireItems.length > 0
+      ? [...combinedNewWireItems, ...state.wireItems].slice(0, MAX_WIRE_ITEMS)
       : state.wireItems;
+
+  const splitAdjustedBenchmark =
+    state.benchmark && benchmarkBaseAdjustment > 0
+      ? {
+          ...state.benchmark,
+          baseAveragePriceCents: Math.max(
+            100,
+            Math.round(state.benchmark.baseAveragePriceCents - benchmarkBaseAdjustment)
+          ),
+        }
+      : state.benchmark;
+
+  const nextCorporateActions =
+    corporateActionsTriggered.length > 0
+      ? [...corporateActionsTriggered, ...(state.corporateActions ?? [])].slice(
+          0,
+          MAX_CORPORATE_ACTIONS_HISTORY
+        )
+      : (state.corporateActions ?? []);
 
   const intermediateState: SimulationState = {
     ...state,
@@ -523,16 +587,19 @@ export function stepTradingDay(state: SimulationState): DayStepResult {
     companies: nextCompanies,
     wireItems: nextWireItems,
     activeStoryArcs: wireRes.activeStoryArcs,
-    benchmark: stepBenchmark(state.benchmark, nextCompanies, state.companyOrder),
+    benchmark: stepBenchmark(splitAdjustedBenchmark, nextCompanies, state.companyOrder),
+    corporateActions: nextCorporateActions,
     nextTxSeq,
     nextWireSeq: wireRes.nextWireSeq,
     nextArcSeq: wireRes.nextArcSeq,
+    nextCorporateActionSeq: nextActionSeq,
     portfolio: {
       ...state.portfolio,
       cashCents: nextCashCents,
       totalTaxesPaidCents: nextTotalTaxesPaidCents,
       taxLossCarryforwardCents: nextTaxLossCarryforwardCents,
       positions: nextPositions,
+      limitOrders: nextLimitOrders,
       transactions:
         newTransactions.length > 0
           ? [...state.portfolio.transactions, ...newTransactions]
@@ -563,7 +630,8 @@ export function stepTradingDay(state: SimulationState): DayStepResult {
     bankruptTickers,
     dividendsPaidCents,
     macroChangedTo,
-    newWireItems: wireRes.newItems,
+    newWireItems: combinedNewWireItems,
     limitOrdersFilledCount: limitRes.filledCount,
+    ...(corporateActionsTriggered.length > 0 ? { corporateActionsTriggered } : {}),
   };
 }
