@@ -24,6 +24,28 @@ export type MacroPhase =
   | "RECOVERY";
 
 export type ClockMode = "ACTIVE_ONLY" | "AFK_LIVING";
+export type ScreenerPresetId =
+  | "ALL"
+  | "UNDERVALUED"
+  | "DIVIDEND"
+  | "LOW_DEBT"
+  | "HIGH_GROWTH"
+  | "CLEAN_FILING";
+
+export type CorporateActionType =
+  | "BUYBACK"
+  | "DIVIDEND_HIKE"
+  | "DIVIDEND_CUT"
+  | "STOCK_SPLIT";
+
+export interface CorporateActionEvent {
+  id: string;
+  day: number;
+  ticker: string;
+  type: CorporateActionType;
+  summary: string;
+  detailValue?: number;
+}
 export type ClockSpeed = 0 | 1 | 2 | 4;
 
 export type FundamentalRedFlag =
@@ -328,10 +350,13 @@ export interface SimulationState {
   benchmark?: IndexBenchmarkState;
   /** Player-pinned watchlist tickers */
   watchlist?: string[];
+  /** Recent corporate actions (buybacks, dividend hikes/cuts, 2-for-1 stock splits) */
+  corporateActions?: CorporateActionEvent[];
   nextTxSeq: number;
   nextWireSeq: number;
   nextArcSeq?: number;
   nextOrderSeq?: number;
+  nextCorporateActionSeq?: number;
 }
 
 export interface AfkMover {
@@ -388,4 +413,5 @@ export interface DayStepResult {
   macroChangedTo: MacroPhase | null;
   newWireItems: WireItem[];
   limitOrdersFilledCount?: number;
+  corporateActionsTriggered?: CorporateActionEvent[];
 }

@@ -1,11 +1,21 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, ArrowUpRight, BookmarkCheck, Clock, Layers, RefreshCw, X } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  BookmarkCheck,
+  Clock,
+  Layers,
+  RefreshCw,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { SECTOR_LABELS } from "@/engine/companies";
 import { calcReturnPct, formatBaseMoney, type CurrencyCode } from "@/engine/currency";
 import { resolveBenchmark } from "@/engine/investingTools";
-import type { PortfolioSummary, SectorId, SimulationState } from "@/engine/types";
+import type { CorporateActionType, PortfolioSummary, SectorId, SimulationState } from "@/engine/types";
+import { EquityCurveChart } from "./EquityCurveChart";
 
 interface PortfolioViewProps {
   sim: SimulationState;
@@ -18,6 +28,23 @@ interface PortfolioViewProps {
 }
 
 const WHOLE_NUMBER_RE = /^\d+$/;
+
+const SECTOR_BAR_COLORS: Record<SectorId | "FPX24", string> = {
+  TECH: "#38BDF8",
+  ENERGY: "#22C55E",
+  CONSUMER: "#F59E0B",
+  HEALTHCARE: "#EC4899",
+  FINANCE: "#A855F7",
+  STARTUPS: "#FB7185",
+  FPX24: "#64748B",
+};
+
+const ACTION_BADGE_STYLES: Record<CorporateActionType, { label: string; tone: string }> = {
+  BUYBACK: { label: "BUYBACK", tone: "bg-accent/15 text-accent" },
+  DIVIDEND_HIKE: { label: "DIV HIKE", tone: "bg-gain/15 text-gain" },
+  DIVIDEND_CUT: { label: "DIV CUT", tone: "bg-loss/15 text-loss" },
+  STOCK_SPLIT: { label: "2:1 SPLIT", tone: "bg-warn/15 text-warn" },
+};
 
 export function PortfolioView({
   sim,
@@ -35,6 +62,7 @@ export function PortfolioView({
   const openOrders = sim.portfolio.limitOrders ?? [];
   const recentTxs = [...sim.portfolio.transactions].reverse().slice(0, 12);
   const autopsies = [...sim.portfolio.lossAutopsies].reverse().slice(0, 6);
+  const corporateActions = (sim.corporateActions ?? []).slice(0, 6);
   const sectorEntries = Object.entries(summary.sectorAllocationPct) as [SectorId, number][];
 
   const benchmark = resolveBenchmark(sim);
@@ -42,6 +70,25 @@ export function PortfolioView({
   const etfPnlCents = etfPos ? summary.etfValueCents - etfPos.totalInvestedCents : 0;
   const etfPnlPct = etfPos ? calcReturnPct(etfPos.totalInvestedCents, summary.etfValueCents) : 0;
   const autoDrip = Boolean(sim.portfolio.autoDrip);
+
+  const allocationSegments: { key: SectorId | "FPX24"; label: string; pct: number; color: string }[] = [
+    ...sectorEntries.map(([sec, pct]) => ({
+      key: sec,
+      label: SECTOR_LABELS[sec],
+      pct,
+      color: SECTOR_BAR_COLORS[sec],
+    })),
+    ...(summary.etfValueCents > 0 && summary.investedValueCents > 0
+      ? [
+          {
+            key: "FPX24" as const,
+            label: "FPX 24 Index ETF",
+            pct: Number(((summary.etfValueCents / summary.investedValueCents) * 100).toFixed(1)),
+            color: SECTOR_BAR_COLORS.FPX24,
+          },
+        ]
+      : []),
+  ].sort((a, b) => b.pct - a.pct);
 
   const parsedEtfQty = WHOLE_NUMBER_RE.test(etfQtyInput.trim()) ? Number(etfQtyInput.trim()) : 0;
 
@@ -69,6 +116,13 @@ export function PortfolioView({
 
   return (
     <div className="space-y-6">
+      {/* Dual-Line Portfolio vs FPX 24 Equity Curve */}
+      <EquityCurveChart
+        netWorthHistory={sim.portfolio.netWorthHistory}
+        startingCashCents={sim.portfolio.startingCashCents}
+        benchmarkHistory={benchmark.priceHistory}
+      />
+
       {/* FPX 24 Market Index Benchmark & Tradable ETF */}
       <div className="rounded-md border border-white/[0.08] bg-surface/50 p-3.5">
         <div className="flex flex-wrap items-start justify-between gap-2">
@@ -235,6 +289,46 @@ export function PortfolioView({
         )}
       </div>
 
+      {/* Visual Sector Allocation Bar */}
+      {allocationSegments.length > 0 && (
+        <div className="border-t border-white/[0.07] pt-4">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-medium uppercase tracking-wider text-[#8B95A5]">
+              Sector Allocation
+            </span>
+            <span className="font-mono text-[11px] text-[#8B95A5] tabular-nums">
+              {allocationSegments.length} {allocationSegments.length === 1 ? "sleeve" : "sleeves"}
+            </span>
+          </div>
+          <div
+            className="mt-2.5 flex h-2.5 w-full overflow-hidden rounded-full bg-surface"
+            role="img"
+            aria-label="Portfolio sector allocation bar"
+          >
+            {allocationSegments.map((seg) => (
+              <div
+                key={seg.key}
+                style={{ width: `${seg.pct}%`, backgroundColor: seg.color }}
+                title={`${seg.label}: ${seg.pct.toFixed(1)}%`}
+                className="h-full border-r border-canvas/70 last:border-r-0"
+              />
+            ))}
+          </div>
+          <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1.5 text-xs">
+            {allocationSegments.map((seg) => (
+              <div key={seg.key} className="flex items-center gap-1.5">
+                <span
+                  className="h-2 w-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: seg.color }}
+                />
+                <span className="text-[#C2CBD8]">{seg.label}</span>
+                <span className="font-mono text-white tabular-nums">{seg.pct.toFixed(1)}%</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Open GTC Limit Orders */}
       {openOrders.length > 0 && (
         <div className="border-t border-white/[0.07] pt-4">
@@ -276,27 +370,41 @@ export function PortfolioView({
         </div>
       )}
 
-      {/* Sector Allocation */}
-      {(sectorEntries.length > 0 || summary.etfValueCents > 0) && (
+      {/* Recent Corporate Actions (Buybacks, Dividend Hikes/Cuts, 2-for-1 Splits) */}
+      {corporateActions.length > 0 && (
         <div className="border-t border-white/[0.07] pt-4">
-          <div className="text-xs font-medium uppercase tracking-wider text-[#8B95A5]">
-            Sector Exposure
+          <div className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-[#8B95A5]">
+            <Sparkles className="h-3.5 w-3.5 text-accent" />
+            Recent Corporate Actions ({corporateActions.length})
           </div>
-          <div className="mt-2.5 flex flex-wrap gap-x-5 gap-y-2 text-xs">
-            {sectorEntries.map(([sec, pct]) => (
-              <div key={sec} className="flex items-center gap-2">
-                <span className="text-[#C2CBD8]">{SECTOR_LABELS[sec]}</span>
-                <span className="font-mono text-white tabular-nums">{pct.toFixed(1)}%</span>
-              </div>
-            ))}
-            {summary.etfValueCents > 0 && summary.investedValueCents > 0 && (
-              <div className="flex items-center gap-2">
-                <span className="text-accent">FPX 24 Index ETF</span>
-                <span className="font-mono text-white tabular-nums">
-                  {((summary.etfValueCents / summary.investedValueCents) * 100).toFixed(1)}%
-                </span>
-              </div>
-            )}
+          <div className="mt-2 divide-y divide-white/[0.06]">
+            {corporateActions.map((ev) => {
+              const badge = ACTION_BADGE_STYLES[ev.type];
+              return (
+                <button
+                  key={ev.id}
+                  type="button"
+                  onClick={() => onSelectTicker(ev.ticker)}
+                  className="flex w-full items-start justify-between gap-2 py-2 text-left transition-colors hover:bg-surface/40"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-mono text-[10px] text-[#8B95A5]">D{ev.day}</span>
+                      <span className="font-mono text-xs font-semibold text-white">
+                        {ev.ticker}
+                      </span>
+                      <span
+                        className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${badge.tone}`}
+                      >
+                        {badge.label}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] leading-snug text-[#9AA5B4]">{ev.summary}</p>
+                  </div>
+                  <ArrowUpRight className="mt-0.5 h-3 w-3 shrink-0 text-[#8B95A5]" />
+                </button>
+              );
+            })}
           </div>
         </div>
       )}
