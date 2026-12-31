@@ -40,6 +40,9 @@ export function EquityCurveChart({
   }, [netWorthHistory, startingCashCents, benchmarkHistory, range]);
 
   const { minPct, maxPct, zeroY, portPath, benchPath, coords } = useMemo(() => {
+    if (series.length === 0) {
+      return { minPct: 0, maxPct: 0, zeroY: 64, portPath: "", benchPath: "", coords: [] };
+    }
     const allVals = series.flatMap((s) => [s.portPct, s.benchPct, 0]);
     const rawMin = Math.min(...allVals);
     const rawMax = Math.max(...allVals);

@@ -558,16 +558,25 @@ export function stepTradingDay(state: SimulationState): DayStepResult {
       ? [...combinedNewWireItems, ...state.wireItems].slice(0, MAX_WIRE_ITEMS)
       : state.wireItems;
 
-  const splitAdjustedBenchmark =
-    state.benchmark && benchmarkBaseAdjustment > 0
-      ? {
-          ...state.benchmark,
-          baseAveragePriceCents: Math.max(
-            100,
-            Math.round(state.benchmark.baseAveragePriceCents - benchmarkBaseAdjustment)
-          ),
-        }
-      : state.benchmark;
+  let splitAdjustedBenchmark = state.benchmark;
+  if (state.benchmark && benchmarkBaseAdjustment > 0 && state.companyOrder.length > 0) {
+    let activeSumAfter = 0;
+    for (const t of state.companyOrder) {
+      const c = nextCompanies[t];
+      if (c && c.status === "ACTIVE") activeSumAfter += c.priceCents;
+    }
+    const avgAfter = activeSumAfter / state.companyOrder.length;
+    const avgBefore = avgAfter + benchmarkBaseAdjustment;
+    if (avgBefore > 0 && avgAfter > 0) {
+      splitAdjustedBenchmark = {
+        ...state.benchmark,
+        baseAveragePriceCents: Math.max(
+          100,
+          Math.round(state.benchmark.baseAveragePriceCents * (avgAfter / avgBefore))
+        ),
+      };
+    }
+  }
 
   const nextCorporateActions =
     corporateActionsTriggered.length > 0

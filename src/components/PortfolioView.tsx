@@ -308,7 +308,7 @@ export function PortfolioView({
             {allocationSegments.map((seg) => (
               <div
                 key={seg.key}
-                style={{ width: `${Math.max(1.5, seg.pct)}%`, backgroundColor: seg.color }}
+                style={{ width: `${seg.pct}%`, backgroundColor: seg.color }}
                 title={`${seg.label}: ${seg.pct.toFixed(1)}%`}
                 className="h-full border-r border-canvas/70 last:border-r-0"
               />

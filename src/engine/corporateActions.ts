@@ -148,16 +148,21 @@ export function evaluateQuarterlyCorporateActions(params: {
     const affordableShares = Math.floor(maxAffordableCash / Math.max(100, company.priceCents));
     const retiredShares = Math.min(targetRetireShares, affordableShares);
 
-    if (retiredShares >= Math.round(latest.sharesOutstanding * 0.015)) {
-      const spendCents = retiredShares * company.priceCents;
-      const newSharesOut = Math.max(1_000_000, latest.sharesOutstanding - retiredShares);
-      const actualPct = Number(((retiredShares / latest.sharesOutstanding) * 100).toFixed(1));
+    const newSharesOut = Math.max(1_000_000, latest.sharesOutstanding - retiredShares);
+    const actualRetired = latest.sharesOutstanding - newSharesOut;
+    if (actualRetired >= Math.round(latest.sharesOutstanding * 0.015)) {
+      const spendCents = actualRetired * company.priceCents;
+      const actualPct = Number(((actualRetired / latest.sharesOutstanding) * 100).toFixed(1));
+      const nextEquityCents = Math.max(toBaseCents(1_000_000), latest.equityCents - spendCents);
+      const nextEpsCents = Math.round(latest.netProfitCents / newSharesOut);
       const updatedReport: QuarterlyReport = {
         ...latest,
         sharesOutstanding: newSharesOut,
         cashOnHandCents: Math.max(minSafeCash, latest.cashOnHandCents - spendCents),
-        equityCents: Math.max(toBaseCents(1_000_000), latest.equityCents - spendCents),
-        epsCents: Math.round(latest.netProfitCents / newSharesOut),
+        equityCents: nextEquityCents,
+        epsCents: nextEpsCents,
+        debtToEquity: Number((latest.totalDebtCents / nextEquityCents).toFixed(2)),
+        peRatio: nextEpsCents > 0 ? Number((company.priceCents / (nextEpsCents * 4)).toFixed(1)) : null,
       };
       reports[reports.length - 1] = updatedReport;
 
