@@ -329,9 +329,9 @@ export function parseAndValidateSession(
     }
   }
 
-  // Validate optional Phase 9 limitOrders & etfPosition
+  // Validate optional limitOrders & etfPosition
   if (pf.limitOrders !== undefined) {
-    if (!Array.isArray(pf.limitOrders) || pf.limitOrders.length > 50) {
+    if (!Array.isArray(pf.limitOrders) || pf.limitOrders.length > 20) {
       return { ok: false, error: "Invalid limitOrders array in save file." };
     }
     for (const ord of pf.limitOrders) {

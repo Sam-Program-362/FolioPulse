@@ -87,11 +87,11 @@ export function TradePanel({
     setThesisDraft(position?.thesisNote ?? "");
   }, [position?.thesisNote]);
 
-  // Reset limit price default when currency changes
+  // Reset limit price default when currency or active ticker changes
   useEffect(() => {
     setLimitPriceInput(formatDefaultLimitDisplay(company.priceCents, side, currency));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currency]);
+  }, [currency, company.ticker]);
 
   const currencyCfg = CURRENCY_CONFIGS[currency] ?? CURRENCY_CONFIGS.USD;
   const resolvedTax = resolveTaxConfig(taxConfig);

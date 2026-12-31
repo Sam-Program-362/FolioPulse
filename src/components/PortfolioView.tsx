@@ -277,7 +277,7 @@ export function PortfolioView({
       )}
 
       {/* Sector Allocation */}
-      {sectorEntries.length > 0 && (
+      {(sectorEntries.length > 0 || summary.etfValueCents > 0) && (
         <div className="border-t border-white/[0.07] pt-4">
           <div className="text-xs font-medium uppercase tracking-wider text-[#8B95A5]">
             Sector Exposure
@@ -289,6 +289,14 @@ export function PortfolioView({
                 <span className="font-mono text-white tabular-nums">{pct.toFixed(1)}%</span>
               </div>
             ))}
+            {summary.etfValueCents > 0 && summary.investedValueCents > 0 && (
+              <div className="flex items-center gap-2">
+                <span className="text-accent">FPX 24 Index ETF</span>
+                <span className="font-mono text-white tabular-nums">
+                  {((summary.etfValueCents / summary.investedValueCents) * 100).toFixed(1)}%
+                </span>
+              </div>
+            )}
           </div>
         </div>
       )}
