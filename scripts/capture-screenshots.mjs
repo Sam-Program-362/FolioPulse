@@ -9,74 +9,71 @@ fs.mkdirSync(OUT_DIR, { recursive: true });
 async function main() {
   const browser = await chromium.launch();
   try {
-    // 1. Desktop (1440x900) — Screener preset + Earnings/Ex-Div countdown on Company Desk
+    // 1. Desktop (1440x900) — Onboarding Modal with Market Challenge Scenarios selector
     const desktop = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await desktop.goto(BASE_URL, { waitUntil: "networkidle" });
     await desktop.getByRole("dialog").waitFor({ state: "visible", timeout: 10_000 });
-    await desktop.getByRole("button", { name: /Skip Crash Course/i }).click();
-    await desktop.waitForTimeout(350);
-
-    // Activate "Low Debt" Fundamental Screener preset
-    await desktop
-      .getByRole("group", { name: /Fundamental screener filter/i })
-      .getByRole("button", { name: /Low Debt/i })
-      .click();
+    await desktop.getByRole("radio", { name: /Recession Stress Test/i }).click();
     await desktop.waitForTimeout(200);
-    await desktop.screenshot({ path: path.join(OUT_DIR, "desktop_screener_countdown.png") });
+    await desktop.screenshot({ path: path.join(OUT_DIR, "desktop_onboarding_scenarios.png") });
 
-    // Buy VLTG (Energy) and STRX (Tech) + FPX24 ETF, then advance 15 trading days to populate dual equity curve
-    await desktop
-      .getByRole("group", { name: /Fundamental screener filter/i })
-      .getByRole("button", { name: /^All$/i })
-      .click();
+    // Launch Recession Stress Test in Academy Mode (skipping crash course)
+    await desktop.getByRole("button", { name: /Skip Crash Course/i }).click();
+    await desktop.waitForTimeout(300);
+
+    // Buy VLTG & STRX, advance 12 trading days using keyboard shortcut ".", then switch to Portfolio tab via "3"
     await desktop.getByRole("button", { name: /Confirm Buy/i }).click();
     await desktop.getByRole("button", { name: /STRX/i }).first().click();
     await desktop.waitForTimeout(150);
     await desktop.getByRole("button", { name: /Confirm Buy/i }).click();
-
-    // Open Portfolio & Ledger tab, buy FPX24 ETF, and advance 15 trading days for a rich dual-line equity curve
-    await desktop.getByRole("tab", { name: /Portfolio & Ledger/i }).click();
     await desktop.waitForTimeout(150);
-    await desktop.getByRole("button", { name: /Buy FPX24/i }).click();
 
-    const stepBtn = desktop.getByRole("button", { name: /\+1d/i });
-    for (let i = 0; i < 15; i++) {
-      await stepBtn.click();
+    // Click header logo area to ensure no input has focus, then use desktop keyboard shortcuts
+    await desktop.locator("header").click();
+    for (let i = 0; i < 12; i++) {
+      await desktop.keyboard.press(".");
     }
+    await desktop.keyboard.press("3");
     await desktop.waitForTimeout(250);
 
-    // Scroll center desk to frame Dual-Line Equity Curve + FPX24 ETF + Stacked Sector Allocation Bar
-    await desktop.locator("section").evaluate((el) => {
-      el.scrollTop = 260;
-    });
-    await desktop.waitForTimeout(150);
-    await desktop.screenshot({ path: path.join(OUT_DIR, "desktop_equity_curve_allocation.png") });
+    // Buy FPX24 ETF so Investor Style Scorecard shows multi-sleeve diversification + Recession badge in header
+    await desktop.getByRole("button", { name: /Buy FPX24/i }).click();
+    await desktop.waitForTimeout(200);
 
-    // Scroll slightly further to show stacked Sector Allocation Bar + Open Positions
+    // Scroll center desk to frame Investor Style Scorecard + FPX24 ETF + Dual Equity Curve
     await desktop.locator("section").evaluate((el) => {
-      el.scrollTop = 540;
+      el.scrollTop = 430;
     });
     await desktop.waitForTimeout(150);
-    await desktop.screenshot({ path: path.join(OUT_DIR, "desktop_sector_bar_positions.png") });
+    await desktop.screenshot({ path: path.join(OUT_DIR, "desktop_investor_scorecard.png") });
+
+    // Open Settings via keyboard shortcut "s" and scroll to show Desktop Keyboard Shortcuts reference
+    await desktop.locator("header").click();
+    await desktop.keyboard.press("s");
+    await desktop.getByRole("dialog").waitFor({ state: "visible", timeout: 5_000 });
+    await desktop.locator('[role="dialog"] > div').evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await desktop.waitForTimeout(150);
+    await desktop.screenshot({ path: path.join(OUT_DIR, "desktop_settings_shortcuts.png") });
     await desktop.close();
 
-    // 2. Mobile (390x844) — Portfolio tab showing Dual-Line Equity Curve + FPX 24 ETF
+    // 2. Mobile (390x844) — Portfolio tab showing Investor Style Scorecard
     const mobile = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await mobile.goto(BASE_URL, { waitUntil: "networkidle" });
     await mobile.getByRole("dialog").waitFor({ state: "visible", timeout: 10_000 });
+    await mobile.getByRole("radio", { name: /Dividend Income Builder/i }).click();
     await mobile.getByRole("button", { name: /Skip Crash Course/i }).click();
-    await mobile.waitForTimeout(350);
+    await mobile.waitForTimeout(300);
 
     await mobile.getByRole("button", { name: /Buy FPX24/i }).click();
-    const mobStep = mobile.getByRole("button", { name: /\+1d/i });
-    for (let i = 0; i < 12; i++) {
-      await mobStep.click();
-    }
-    await mobile.waitForTimeout(250);
-    await mobile.screenshot({ path: path.join(OUT_DIR, "mobile_equity_curve.png") });
+    await mobile.waitForTimeout(200);
+    await mobile.evaluate(() => window.scrollTo(0, 420));
+    await mobile.waitForTimeout(200);
+    await mobile.screenshot({ path: path.join(OUT_DIR, "mobile_investor_scorecard.png") });
     await mobile.close();
 
-    console.log("Captured 4 Phase 10 Playwright screenshots in", OUT_DIR);
+    console.log("Captured 4 Phase 11 Playwright screenshots in", OUT_DIR);
   } finally {
     await browser.close();
   }

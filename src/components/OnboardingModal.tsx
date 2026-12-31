@@ -5,6 +5,7 @@ import {
   Clock,
   Coins,
   Compass,
+  Flame,
   GraduationCap,
   Map,
   Shield,
@@ -13,7 +14,8 @@ import {
   X,
 } from "lucide-react";
 import { CURRENCY_CONFIGS, formatBaseMoney, SUPPORTED_CURRENCIES, type CurrencyCode } from "@/engine/currency";
-import type { ClockMode } from "@/engine/types";
+import { MARKET_SCENARIOS } from "@/engine/scenariosAndScorecard";
+import type { ClockMode, ScenarioId } from "@/engine/types";
 import type { GameMode } from "@/engine/academy";
 import { BrandMark } from "./BrandMark";
 
@@ -27,6 +29,7 @@ export interface SessionLaunchConfig {
   startCrashCourse: boolean;
   startDeskTour: boolean;
   currency: CurrencyCode;
+  scenarioId: ScenarioId;
 }
 
 interface OnboardingModalProps {
@@ -36,6 +39,7 @@ interface OnboardingModalProps {
   initialMaxOfflineDaysCap?: number | null;
   initialPaceMultiplier?: 0.5 | 1 | 2;
   initialCurrency?: CurrencyCode;
+  initialScenarioId?: ScenarioId;
   onStart: (config: SessionLaunchConfig) => void;
   onImportSave?: (rawJson: string) => string | null;
   onClose?: () => void;
@@ -68,6 +72,7 @@ export function OnboardingModal({
   initialMaxOfflineDaysCap = 60,
   initialPaceMultiplier = 1,
   initialCurrency = "USD",
+  initialScenarioId = "STANDARD",
   onStart,
   onImportSave,
   onClose,
@@ -80,6 +85,7 @@ export function OnboardingModal({
   const [paceMultiplier, setPaceMultiplier] = useState<0.5 | 1 | 2>(initialPaceMultiplier);
   const [startingCashCents, setStartingCashCents] = useState<number | undefined>(undefined);
   const [currency, setCurrency] = useState<CurrencyCode>(initialCurrency);
+  const [scenarioId, setScenarioId] = useState<ScenarioId>(initialScenarioId);
   const [includeSandboxTour, setIncludeSandboxTour] = useState<boolean>(isFirstLaunch);
   const [ioStatus, setIoStatus] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -107,6 +113,7 @@ export function OnboardingModal({
       startCrashCourse: selectedMode === "ACADEMY" && !skipCourse,
       startDeskTour: selectedMode === "SANDBOX" ? includeSandboxTour : false,
       currency,
+      scenarioId,
     });
   };
 
@@ -226,6 +233,54 @@ export function OnboardingModal({
               capital, time pace, and offline AFK rules freely.
             </p>
           </button>
+        </div>
+
+        {/* Market Challenge Scenario (Both Modes) */}
+        <div className="mt-4 space-y-2 border-t border-white/[0.08] pt-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-[#8B95A5]">
+              <Flame className="h-3.5 w-3.5 text-accent" />
+              Market Challenge Scenario
+            </div>
+            <span className="font-mono text-[10px] text-[#8B95A5]">
+              {MARKET_SCENARIOS.find((s) => s.id === scenarioId)?.shortLabel}
+            </span>
+          </div>
+          <div
+            className="grid gap-2 sm:grid-cols-2"
+            role="radiogroup"
+            aria-label="Market challenge scenario"
+          >
+            {MARKET_SCENARIOS.map((sc) => {
+              const active = scenarioId === sc.id;
+              return (
+                <button
+                  key={sc.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => setScenarioId(sc.id)}
+                  className={`rounded-md border px-3 py-2 text-left text-xs transition-colors ${
+                    active
+                      ? "border-accent/60 bg-elevated text-white"
+                      : "border-white/[0.08] bg-surface/50 text-[#9AA5B4] hover:border-white/20 hover:text-white"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold">{sc.name}</span>
+                    {sc.id !== "STANDARD" && (
+                      <span className="rounded bg-accent/15 px-1.5 py-0.5 font-mono text-[9px] font-medium text-accent">
+                        Challenge
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-0.5 text-[11px] leading-snug text-[#8B95A5]">
+                    {sc.tagline}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* Time Cycle Preference (Both Modes) */}
@@ -352,7 +407,7 @@ export function OnboardingModal({
                           : "border-white/[0.08] bg-surface text-[#8B95A5] hover:text-white"
                       }`}
                     >
-                      {opt.value === undefined ? `Random (${formatBaseMoney(800_000, true, currency)}–${formatBaseMoney(1_500_000, true, currency)})` : formatBaseMoney(opt.value, false, currency)}
+                      {opt.value === undefined ? (scenarioId === "DIVIDEND_RETIREMENT" ? `Scenario Default (${formatBaseMoney(2_500_000, true, currency)})` : `Random (${formatBaseMoney(800_000, true, currency)}–${formatBaseMoney(1_500_000, true, currency)})`) : formatBaseMoney(opt.value, false, currency)}
                     </button>
                   ))}
                 </div>

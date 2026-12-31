@@ -32,6 +32,7 @@ import {
   getCalendarDate,
   getNextEarningsCountdown,
   getPortfolioSummary,
+  getScenarioConfig,
   getScreenerMetricBadge,
   matchesScreenerPreset,
   placeLimitOrder,
@@ -160,6 +161,7 @@ export function TerminalApp() {
   const [afkBriefing, setAfkBriefing] = useState<AfkBriefing | null>(null);
   const [lastSavedAtMs, setLastSavedAtMs] = useState<number | null>(null);
   const hasHydratedRef = useRef<boolean>(false);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const buildSavePayload = useCallback(
     (overrideSim?: SimulationState): SavedSessionPayload => {
@@ -312,6 +314,7 @@ export function TerminalApp() {
           maxOfflineDaysCap: config.maxOfflineDaysCap,
         },
         taxConfig: createTaxConfigForCurrency(config.currency, true),
+        scenarioId: config.scenarioId,
         nowTimestampMs: Date.now(),
       });
       hasHydratedRef.current = true;
@@ -602,12 +605,12 @@ export function TerminalApp() {
     setSim(updated);
   }, []);
 
-  const openDeskTab = (tab: DeskSubTab) => {
+  const openDeskTab = useCallback((tab: DeskSubTab) => {
     setDeskTab(tab);
     if (tab === "filings") {
       setHasInspectedFilings(true);
     }
-  };
+  }, []);
 
   const navigateMobileTab = (nextTab: MobileTab) => {
     if (nextTab !== "desk") {
@@ -672,10 +675,64 @@ export function TerminalApp() {
     }
   };
 
-  const openSettings = () => {
+  const openSettings = useCallback(() => {
     setSpeed(0);
     setSettingsOpen(true);
-  };
+  }, []);
+
+  // Desktop keyboard shortcuts (safely ignored inside form fields or while modals are open)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (onboardingPhase !== "DONE" || settingsOpen || afkBriefing !== null) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (
+        e.key === " " &&
+        target &&
+        (target.tagName === "BUTTON" ||
+          target.tagName === "A" ||
+          target.getAttribute("role") === "button" ||
+          target.getAttribute("role") === "tab" ||
+          target.getAttribute("role") === "radio")
+      ) {
+        return;
+      }
+
+      if (e.key === " ") {
+        e.preventDefault();
+        setSpeed((prev) => (prev === 0 ? 1 : 0));
+      } else if (e.key === "." || e.key === "n" || e.key === "N") {
+        e.preventDefault();
+        advanceOneDay();
+      } else if (e.key === "/") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      } else if (e.key === "1") {
+        e.preventDefault();
+        openDeskTab("trade");
+      } else if (e.key === "2") {
+        e.preventDefault();
+        openDeskTab("filings");
+      } else if (e.key === "3") {
+        e.preventDefault();
+        openDeskTab("portfolio");
+      } else if (e.key === "s" || e.key === "S") {
+        e.preventDefault();
+        openSettings();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onboardingPhase, settingsOpen, afkBriefing, advanceOneDay, openDeskTab, openSettings]);
 
   return (
     <div className="flex min-h-screen flex-col bg-canvas text-[#EDF2F7]">
@@ -708,6 +765,11 @@ export function TerminalApp() {
                 {MACRO_LABELS[sim.macroPhase].label}
               </span>
             </span>
+            {sim.scenarioId && sim.scenarioId !== "STANDARD" && (
+              <span className="hidden items-center rounded bg-accent/15 px-2 py-0.5 font-mono text-[10px] font-medium text-accent xl:inline-flex">
+                {getScenarioConfig(sim.scenarioId).shortLabel} Challenge
+              </span>
+            )}
           </div>
 
           {/* Clock, Speed Controls & Unified Settings */}
@@ -888,6 +950,7 @@ export function TerminalApp() {
               <div className="relative">
                 <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[#8B95A5]" />
                 <input
+                  ref={searchInputRef}
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
@@ -1332,6 +1395,7 @@ export function TerminalApp() {
           initialMaxOfflineDaysCap={sim.clock.maxOfflineDaysCap}
           initialPaceMultiplier={paceMultiplier}
           initialCurrency={currency}
+          initialScenarioId={sim.scenarioId ?? "STANDARD"}
           onStart={handleLaunchSession}
           onImportSave={handleImportSave}
           onClose={isFirstLaunch ? undefined : () => setOnboardingPhase("DONE")}
@@ -1340,6 +1404,7 @@ export function TerminalApp() {
       {settingsOpen && (
         <SettingsModal
           gameMode={gameMode}
+          scenarioId={sim.scenarioId ?? "STANDARD"}
           calendarLabel={`Y${cal.year} Q${cal.quarter} D${cal.dayOfQuarter}`}
           clockMode={sim.clock.mode}
           maxOfflineDaysCap={sim.clock.maxOfflineDaysCap}

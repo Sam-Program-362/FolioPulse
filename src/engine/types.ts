@@ -24,6 +24,12 @@ export type MacroPhase =
   | "RECOVERY";
 
 export type ClockMode = "ACTIVE_ONLY" | "AFK_LIVING";
+
+export type ScenarioId =
+  | "STANDARD"
+  | "RECESSION_CRUNCH"
+  | "HYPE_BUBBLE"
+  | "DIVIDEND_RETIREMENT";
 export type ScreenerPresetId =
   | "ALL"
   | "UNDERVALUED"
@@ -352,6 +358,8 @@ export interface SimulationState {
   watchlist?: string[];
   /** Recent corporate actions (buybacks, dividend hikes/cuts, 2-for-1 stock splits) */
   corporateActions?: CorporateActionEvent[];
+  /** Optional curated market challenge scenario identifier */
+  scenarioId?: ScenarioId;
   nextTxSeq: number;
   nextWireSeq: number;
   nextArcSeq?: number;
