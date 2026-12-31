@@ -1,5 +1,6 @@
 import type { GameMode } from "@/engine/academy";
 import { isValidCurrencyCode, type CurrencyCode } from "@/engine/currency";
+import { VALID_SCENARIO_IDS } from "@/engine/scenariosAndScorecard";
 import type { MacroPhase, ScenarioId, SectorId, SimulationState } from "@/engine/types";
 
 export const SAVE_SCHEMA_VERSION = 1 as const;
@@ -56,13 +57,6 @@ const VALID_WIRE_CATEGORIES = new Set([
   "EARNINGS_CALENDAR",
   "MACRO",
   "INFO_WARFARE",
-]);
-
-const VALID_SCENARIO_IDS = new Set<ScenarioId>([
-  "STANDARD",
-  "RECESSION_CRUNCH",
-  "HYPE_BUBBLE",
-  "DIVIDEND_RETIREMENT",
 ]);
 
 const VALID_ARC_KINDS = new Set([

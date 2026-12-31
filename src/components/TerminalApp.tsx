@@ -695,6 +695,17 @@ export function TerminalApp() {
       ) {
         return;
       }
+      if (
+        e.key === " " &&
+        target &&
+        (target.tagName === "BUTTON" ||
+          target.tagName === "A" ||
+          target.getAttribute("role") === "button" ||
+          target.getAttribute("role") === "tab" ||
+          target.getAttribute("role") === "radio")
+      ) {
+        return;
+      }
 
       if (e.key === " ") {
         e.preventDefault();
@@ -756,7 +767,7 @@ export function TerminalApp() {
             </span>
             {sim.scenarioId && sim.scenarioId !== "STANDARD" && (
               <span className="hidden items-center rounded bg-accent/15 px-2 py-0.5 font-mono text-[10px] font-medium text-accent xl:inline-flex">
-                {getScenarioConfig(sim.scenarioId).shortLabel}
+                {getScenarioConfig(sim.scenarioId).shortLabel} Challenge
               </span>
             )}
           </div>

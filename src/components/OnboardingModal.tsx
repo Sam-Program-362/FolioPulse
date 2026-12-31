@@ -407,7 +407,7 @@ export function OnboardingModal({
                           : "border-white/[0.08] bg-surface text-[#8B95A5] hover:text-white"
                       }`}
                     >
-                      {opt.value === undefined ? `Random (${formatBaseMoney(800_000, true, currency)}–${formatBaseMoney(1_500_000, true, currency)})` : formatBaseMoney(opt.value, false, currency)}
+                      {opt.value === undefined ? (scenarioId === "DIVIDEND_RETIREMENT" ? `Scenario Default (${formatBaseMoney(2_500_000, true, currency)})` : `Random (${formatBaseMoney(800_000, true, currency)}–${formatBaseMoney(1_500_000, true, currency)})`) : formatBaseMoney(opt.value, false, currency)}
                     </button>
                   ))}
                 </div>
