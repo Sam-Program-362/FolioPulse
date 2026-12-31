@@ -9,55 +9,109 @@ fs.mkdirSync(OUT_DIR, { recursive: true });
 async function main() {
   const browser = await chromium.launch();
   try {
-    // 1. Desktop (1440x900) — Switch to INR, advance ~12 trading days to trigger Developing Story Arcs & Sector Catalysts
+    // 1. Desktop (1440x900) — Pin tickers, Buy VLTG, write Investment Thesis Note, place GTC Limit Order
     const desktop = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await desktop.goto(BASE_URL, { waitUntil: "networkidle" });
     await desktop.getByRole("dialog").waitFor({ state: "visible", timeout: 10_000 });
-    await desktop.getByRole("radio", { name: /INR/i }).click();
     await desktop.getByRole("button", { name: /Skip Crash Course/i }).click();
-    await desktop.waitForTimeout(400);
+    await desktop.waitForTimeout(350);
 
-    // Advance 14 trading days to populate multi-day story arcs and sector catalysts in The Wire
+    // Pin VLTG and STRX in watchlist
+    await desktop.getByRole("button", { name: /Pin VLTG/i }).click();
+    await desktop.getByRole("button", { name: /Pin STRX/i }).click();
+
+    // Advance 5 trading days so FPX 24 benchmark & Alpha move off 0.00%
     const stepBtn = desktop.getByRole("button", { name: /\+1d/i });
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 5; i++) {
       await stepBtn.click();
     }
-    await desktop.waitForTimeout(350);
-    await desktop.screenshot({ path: path.join(OUT_DIR, "desktop_wire_arcs_inr.png") });
-
-    // Filter Wire to News channel to highlight Sector Catalyst & Arc desk reporting
-    await desktop.getByRole("button", { name: /^News$/i }).click();
     await desktop.waitForTimeout(250);
-    await desktop.screenshot({ path: path.join(OUT_DIR, "desktop_wire_news_catalysts.png") });
 
-    // Switch currency to USD in Settings and confirm Wire amounts dynamically re-format
+    // Buy 5 VLTG shares at market
+    await desktop.getByRole("button", { name: /Confirm Buy/i }).click();
+    await desktop.waitForTimeout(200);
+
+    // Add Investment Thesis Note
+    await desktop
+      .locator("#investment-thesis-input")
+      .fill("Grid-scale backlog + clean 0.6x debt/equity; holding 2+ years for LTCG.");
+    await desktop.getByRole("button", { name: /Save Thesis/i }).click();
+
+    // Switch to Limit (GTC) and place a GTC Buy Limit order
+    await desktop.getByRole("button", { name: /Limit \(GTC\)/i }).click();
+    await desktop.getByRole("button", { name: /Place GTC Buy Limit/i }).click();
+    await desktop.waitForTimeout(250);
+
+    // Scroll center desk slightly so GTC Order + Open GTC Orders + Thesis Note are framed cleanly
+    await desktop.locator("section").evaluate((el) => {
+      el.scrollTop = 320;
+    });
+    await desktop.waitForTimeout(150);
+    await desktop.screenshot({ path: path.join(OUT_DIR, "desktop_trade_limit_thesis.png") });
+
+    // 2. Desktop Settings Modal — Enable Auto-DRIP and capture
     await desktop.getByRole("button", { name: /^Settings$/i }).click();
     await desktop.getByRole("dialog").waitFor({ state: "visible", timeout: 5_000 });
-    await desktop.getByRole("radio", { name: /USD/i }).click();
+    await desktop
+      .getByRole("group", { name: /Auto-DRIP toggle/i })
+      .getByRole("button", { name: /^On$/i })
+      .click();
+    await desktop.waitForTimeout(200);
+    await desktop
+      .getByRole("dialog")
+      .locator("div.overflow-y-auto")
+      .first()
+      .evaluate((el) => {
+        el.scrollTop = 360;
+      });
+    await desktop.waitForTimeout(150);
+    await desktop.screenshot({ path: path.join(OUT_DIR, "desktop_settings_autodrip.png") });
+
     await desktop.getByRole("button", { name: /^Done$/i }).click();
+    await desktop.waitForTimeout(200);
+
+    // 3. Desktop Portfolio & Ledger tab — Filter Watchlist to Pinned, Buy FPX24 ETF
+    await desktop.getByRole("button", { name: /Pinned \(2\)/i }).click();
+    await desktop.getByRole("tab", { name: /Portfolio & Ledger/i }).click();
+    await desktop.waitForTimeout(200);
+    await desktop.getByRole("button", { name: /Buy FPX24/i }).click();
     await desktop.waitForTimeout(250);
-    await desktop.screenshot({ path: path.join(OUT_DIR, "desktop_wire_news_usd.png") });
+    await desktop.locator("section").evaluate((el) => {
+      el.scrollTop = 260;
+    });
+    await desktop.waitForTimeout(150);
+    await desktop.screenshot({ path: path.join(OUT_DIR, "desktop_portfolio_etf_orders.png") });
     await desktop.close();
 
-    // 2. Mobile (390x844) — Advance 14 days and inspect The Wire mobile tab with Developing Arcs & Sector Catalysts
+    // 4. Mobile (390x844) — Portfolio tab showing FPX 24 Alpha strip, FPX24 ETF card & DRIP On badge
     const mobile = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await mobile.goto(BASE_URL, { waitUntil: "networkidle" });
     await mobile.getByRole("dialog").waitFor({ state: "visible", timeout: 10_000 });
-    await mobile.getByRole("radio", { name: /INR/i }).click();
     await mobile.getByRole("button", { name: /Skip Crash Course/i }).click();
-    await mobile.waitForTimeout(400);
+    await mobile.waitForTimeout(350);
 
+    // Enable Auto-DRIP in Settings
+    await mobile.getByRole("button", { name: /^Settings$/i }).click();
+    await mobile.getByRole("dialog").waitFor({ state: "visible", timeout: 5_000 });
+    await mobile
+      .getByRole("group", { name: /Auto-DRIP toggle/i })
+      .getByRole("button", { name: /^On$/i })
+      .click();
+    await mobile.getByRole("button", { name: /^Done$/i }).click();
+    await mobile.waitForTimeout(200);
+
+    // Step 5 days and buy 5 FPX24 ETF shares directly from Mobile Portfolio tab
     const mobStep = mobile.getByRole("button", { name: /\+1d/i });
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 5; i++) {
       await mobStep.click();
     }
+    await mobile.waitForTimeout(200);
+    await mobile.getByRole("button", { name: /Buy FPX24/i }).click();
     await mobile.waitForTimeout(250);
-    await mobile.getByRole("button", { name: /^Wire$/i }).click();
-    await mobile.waitForTimeout(300);
-    await mobile.screenshot({ path: path.join(OUT_DIR, "mobile_wire_arcs_inr.png") });
+    await mobile.screenshot({ path: path.join(OUT_DIR, "mobile_portfolio_etf_drip.png") });
     await mobile.close();
 
-    console.log("Captured 4 Phase 8 Playwright screenshots in", OUT_DIR);
+    console.log("Captured 4 Phase 9 Playwright screenshots in", OUT_DIR);
   } finally {
     await browser.close();
   }

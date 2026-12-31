@@ -1,6 +1,7 @@
 import { createInitialCompanies } from "./companies";
 import { toBaseCents } from "./currency";
 import { seedInitialWire } from "./infoWarfare";
+import { createInitialBenchmark } from "./investingTools";
 import { nextInt, normalizeSeed } from "./rng";
 import { DEFAULT_TAX_CONFIG } from "./taxes";
 import { DEFAULT_CLOCK_CONFIG } from "./timeEngine";
@@ -62,6 +63,9 @@ export function createInitialSimulation(options: InitSimulationOptions = {}): Si
       netWorthHistory: [startingCashCents],
       totalTaxesPaidCents: 0,
       taxLossCarryforwardCents: 0,
+      limitOrders: [],
+      etfPosition: null,
+      autoDrip: false,
     },
     clock: {
       ...DEFAULT_CLOCK_CONFIG,
@@ -74,9 +78,12 @@ export function createInitialSimulation(options: InitSimulationOptions = {}): Si
     },
     wireItems: initialWire.items,
     activeStoryArcs: [],
+    benchmark: createInitialBenchmark(universe.companies, universe.companyOrder),
+    watchlist: [],
     nextTxSeq: 1,
     nextWireSeq: initialWire.nextWireSeq,
     nextArcSeq: 1,
+    nextOrderSeq: 1,
   };
 }
 
@@ -91,3 +98,4 @@ export * from "./infoWarfare";
 export * from "./academy";
 export * from "./taxes";
 export * from "./newsArcs";
+export * from "./investingTools";

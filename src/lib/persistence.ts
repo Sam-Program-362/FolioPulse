@@ -256,7 +256,8 @@ export function parseAndValidateSession(
     !Array.isArray(pf.netWorthHistory) ||
     !pf.netWorthHistory.every((n) => isFiniteInt(n) && n >= 0) ||
     (pf.totalTaxesPaidCents !== undefined && (!isFiniteInt(pf.totalTaxesPaidCents) || pf.totalTaxesPaidCents < 0)) ||
-    (pf.taxLossCarryforwardCents !== undefined && (!isFiniteInt(pf.taxLossCarryforwardCents) || pf.taxLossCarryforwardCents < 0))
+    (pf.taxLossCarryforwardCents !== undefined && (!isFiniteInt(pf.taxLossCarryforwardCents) || pf.taxLossCarryforwardCents < 0)) ||
+    (pf.autoDrip !== undefined && typeof pf.autoDrip !== "boolean")
   ) {
     return { ok: false, error: "Corrupted portfolio balances or ledger in save file." };
   }
@@ -281,7 +282,9 @@ export function parseAndValidateSession(
       !posVal.entryRedFlags.every((f) => typeof f === "string") ||
       (posVal.encounteredWireClues !== undefined &&
         (!Array.isArray(posVal.encounteredWireClues) ||
-          !posVal.encounteredWireClues.every(isValidClue)))
+          !posVal.encounteredWireClues.every(isValidClue))) ||
+      (posVal.thesisNote !== undefined &&
+        (typeof posVal.thesisNote !== "string" || posVal.thesisNote.length > 500))
     ) {
       return { ok: false, error: `Corrupted position record for ${posKey}.` };
     }
@@ -302,7 +305,8 @@ export function parseAndValidateSession(
       (tx.feeCents !== undefined && (!isFiniteInt(tx.feeCents) || tx.feeCents < 0)) ||
       (tx.taxCents !== undefined && (!isFiniteInt(tx.taxCents) || tx.taxCents < 0)) ||
       (tx.lossOffsetUsedCents !== undefined && (!isFiniteInt(tx.lossOffsetUsedCents) || tx.lossOffsetUsedCents < 0)) ||
-      (tx.taxTerm !== undefined && tx.taxTerm !== "STCG" && tx.taxTerm !== "LTCG")
+      (tx.taxTerm !== undefined && tx.taxTerm !== "STCG" && tx.taxTerm !== "LTCG") ||
+      (tx.dripShares !== undefined && (!isFiniteInt(tx.dripShares) || tx.dripShares < 0))
     ) {
       return { ok: false, error: "Corrupted transaction ledger entry in save file." };
     }
@@ -318,10 +322,81 @@ export function parseAndValidateSession(
       typeof au.summary !== "string" ||
       !Array.isArray(au.entryRedFlags) ||
       !Array.isArray(au.exitRedFlags) ||
-      !Array.isArray(au.infoWarfareClues)
+      !Array.isArray(au.infoWarfareClues) ||
+      (au.thesisNote !== undefined && (typeof au.thesisNote !== "string" || au.thesisNote.length > 500))
     ) {
       return { ok: false, error: "Corrupted Loss Autopsy entry in save file." };
     }
+  }
+
+  // Validate optional Phase 9 limitOrders & etfPosition
+  if (pf.limitOrders !== undefined) {
+    if (!Array.isArray(pf.limitOrders) || pf.limitOrders.length > 50) {
+      return { ok: false, error: "Invalid limitOrders array in save file." };
+    }
+    for (const ord of pf.limitOrders) {
+      if (
+        !isPlainRecord(ord) ||
+        typeof ord.id !== "string" ||
+        typeof ord.ticker !== "string" ||
+        (ord.side !== "BUY" && ord.side !== "SELL") ||
+        !isFiniteInt(ord.shares) ||
+        ord.shares <= 0 ||
+        !isFiniteInt(ord.limitPriceCents) ||
+        ord.limitPriceCents < 1 ||
+        !isFiniteInt(ord.createdDay) ||
+        ord.createdDay < 1
+      ) {
+        return { ok: false, error: "Corrupted limit order entry in save file." };
+      }
+    }
+  }
+
+  if (pf.etfPosition !== undefined && pf.etfPosition !== null) {
+    const etf = pf.etfPosition;
+    if (
+      !isPlainRecord(etf) ||
+      !isFiniteInt(etf.shares) ||
+      etf.shares <= 0 ||
+      !isFiniteInt(etf.avgCostBasisCents) ||
+      etf.avgCostBasisCents < 0 ||
+      !isFiniteInt(etf.totalInvestedCents) ||
+      etf.totalInvestedCents < 0 ||
+      !isFiniteInt(etf.realizedPnlCents) ||
+      !isFiniteInt(etf.entryDay) ||
+      etf.entryDay < 1
+    ) {
+      return { ok: false, error: "Corrupted ETF position in save file." };
+    }
+  }
+
+  if (sim.benchmark !== undefined) {
+    const bm = sim.benchmark;
+    if (
+      !isPlainRecord(bm) ||
+      bm.ticker !== "FPX24" ||
+      !isFiniteInt(bm.baseAveragePriceCents) ||
+      bm.baseAveragePriceCents < 1 ||
+      !isFiniteInt(bm.priceCents) ||
+      bm.priceCents < 1 ||
+      !isFiniteInt(bm.prevDayPriceCents) ||
+      bm.prevDayPriceCents < 1 ||
+      !Array.isArray(bm.priceHistory) ||
+      !bm.priceHistory.every((n) => isFiniteInt(n) && n >= 1)
+    ) {
+      return { ok: false, error: "Corrupted FPX24 benchmark state in save file." };
+    }
+  }
+
+  if (
+    sim.watchlist !== undefined &&
+    (!Array.isArray(sim.watchlist) || !sim.watchlist.every((t) => typeof t === "string"))
+  ) {
+    return { ok: false, error: "Invalid watchlist in save file." };
+  }
+
+  if (sim.nextOrderSeq !== undefined && (!isFiniteInt(sim.nextOrderSeq) || sim.nextOrderSeq < 1)) {
+    return { ok: false, error: "Invalid limit order counter in save file." };
   }
 
   // Validate clock thoroughly (prevents epoch-0 AFK DoS loops)

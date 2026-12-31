@@ -12,6 +12,7 @@ import {
   Map,
   Receipt,
   RefreshCw,
+  Repeat,
   Shield,
   Trash2,
   Upload,
@@ -31,11 +32,13 @@ interface SettingsModalProps {
   paceMultiplier: 0.5 | 1 | 2;
   currency: CurrencyCode;
   taxConfig: TaxConfig;
+  autoDrip: boolean;
   lastSavedAtMs: number | null;
   onUpdateClock: (clockMode: ClockMode, maxOfflineDaysCap: number | null) => void;
   onUpdatePace: (pace: 0.5 | 1 | 2) => void;
   onUpdateCurrency: (currency: CurrencyCode) => void;
   onToggleTaxes: (enabled: boolean) => void;
+  onToggleAutoDrip: (enabled: boolean) => void;
   onSwitchMode: (targetMode: GameMode) => void;
   onExportSave: () => void;
   onImportSave: (rawJson: string) => string | null;
@@ -65,11 +68,13 @@ export function SettingsModal({
   paceMultiplier,
   currency,
   taxConfig,
+  autoDrip,
   lastSavedAtMs,
   onUpdateClock,
   onUpdatePace,
   onUpdateCurrency,
   onToggleTaxes,
+  onToggleAutoDrip,
   onSwitchMode,
   onExportSave,
   onImportSave,
@@ -409,6 +414,56 @@ export function SettingsModal({
               <div className="mt-0.5 text-white">
                 {(taxConfig.dividendTaxBps / 100).toFixed(1)}%
               </div>
+            </div>
+          </div>
+        </div>
+
+        {/* 3c. Auto-DRIP (Automatic Dividend Reinvestment) */}
+        <div className="mt-4 space-y-2.5 border-t border-white/[0.08] pt-4">
+          <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-[#8B95A5]">
+            <Repeat className="h-3.5 w-3.5 text-accent" />
+            Auto-DRIP (Dividend Reinvestment)
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-white/[0.08] bg-surface/60 px-3.5 py-2.5">
+            <div className="text-xs">
+              <div className="font-semibold text-white">
+                {autoDrip ? "Enabled (Auto-Compound)" : "Disabled (Cash Payouts)"}
+              </div>
+              <div className="mt-0.5 text-[11px] text-[#8B95A5]">
+                Automatically reinvests quarterly net dividends into whole shares with 0% levy;
+                leftover cash goes to Cash Reserve.
+              </div>
+            </div>
+            <div
+              className="flex shrink-0 items-center rounded-md border border-white/[0.08] bg-canvas p-0.5"
+              role="group"
+              aria-label="Auto-DRIP toggle"
+            >
+              <button
+                type="button"
+                aria-pressed={autoDrip}
+                onClick={() => onToggleAutoDrip(true)}
+                className={`rounded px-2.5 py-1 text-xs font-semibold transition-colors ${
+                  autoDrip
+                    ? "bg-accent text-[#081018]"
+                    : "text-[#8B95A5] hover:text-white"
+                }`}
+              >
+                On
+              </button>
+              <button
+                type="button"
+                aria-pressed={!autoDrip}
+                onClick={() => onToggleAutoDrip(false)}
+                className={`rounded px-2.5 py-1 text-xs font-semibold transition-colors ${
+                  !autoDrip
+                    ? "bg-elevated text-white"
+                    : "text-[#8B95A5] hover:text-white"
+                }`}
+              >
+                Off
+              </button>
             </div>
           </div>
         </div>
