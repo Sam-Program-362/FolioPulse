@@ -12,23 +12,31 @@ import {
   Pause,
   Search,
   Settings,
+  Star,
   StepForward,
   TrendingDown,
   TrendingUp,
 } from "lucide-react";
 import {
   applyAfkCatchUp,
+  buyEtfShares,
   buyShares,
+  cancelLimitOrder,
   createInitialSimulation,
   createTaxConfigForCurrency,
   evaluateAcademyProgress,
   formatBaseMoney,
   getCalendarDate,
   getPortfolioSummary,
+  placeLimitOrder,
   resolveTaxConfig,
   SECTOR_LABELS,
+  sellEtfShares,
   sellShares,
+  setAutoDrip,
+  setPositionThesis,
   stepTradingDay,
+  toggleWatchlistTicker,
 } from "@/engine";
 import type { GameMode } from "@/engine/academy";
 import type { CurrencyCode } from "@/engine/currency";
@@ -65,6 +73,7 @@ import { WireBrowser } from "./WireBrowser";
 type MobileTab = "portfolio" | "market" | "desk" | "wire";
 type NonDeskTab = Exclude<MobileTab, "desk">;
 type DeskSubTab = "trade" | "filings" | "portfolio";
+type WatchlistFilter = "ALL" | "PINNED" | SectorId;
 
 const NON_DESK_LABELS: Record<NonDeskTab, string> = {
   market: "Market",
@@ -80,8 +89,9 @@ const MACRO_LABELS: Record<MacroPhase, { label: string; tone: string }> = {
   RECOVERY: { label: "Recovery", tone: "text-gain" },
 };
 
-const SECTOR_PILLS: { id: "ALL" | SectorId; shortLabel: string }[] = [
+const SECTOR_PILLS: { id: WatchlistFilter; shortLabel: string }[] = [
   { id: "ALL", shortLabel: "All" },
+  { id: "PINNED", shortLabel: "Pinned" },
   { id: "TECH", shortLabel: "Tech" },
   { id: "ENERGY", shortLabel: "Energy" },
   { id: "CONSUMER", shortLabel: "Consumer" },
@@ -125,7 +135,7 @@ export function TerminalApp() {
   lastNonDeskTabRef.current = lastNonDeskTab;
 
   const [deskTab, setDeskTab] = useState<DeskSubTab>("trade");
-  const [sectorFilter, setSectorFilter] = useState<"ALL" | SectorId>("ALL");
+  const [sectorFilter, setSectorFilter] = useState<WatchlistFilter>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [speed, setSpeed] = useState<ClockSpeed>(0);
   const [gameMode, setGameMode] = useState<GameMode>("ACADEMY");
@@ -367,6 +377,12 @@ export function TerminalApp() {
     [currency]
   );
 
+  const handleToggleAutoDrip = useCallback((enabled: boolean) => {
+    const updated = setAutoDrip(simRef.current, enabled);
+    simRef.current = updated;
+    setSim(updated);
+  }, []);
+
   const handleSwitchMode = useCallback((targetMode: GameMode) => {
     setSpeed(0);
     setSettingsOpen(false);
@@ -466,6 +482,7 @@ export function TerminalApp() {
   const cal = useMemo(() => getCalendarDate(sim.currentDay), [sim.currentDay]);
   const activeCompany = sim.companies[selectedTicker] ?? sim.companies[sim.companyOrder[0]];
   const latestReport = activeCompany.quarterlyReports[activeCompany.quarterlyReports.length - 1];
+  const pinnedWatchlist = sim.watchlist ?? [];
 
   const dayChangePct =
     activeCompany.status === "ACTIVE" && activeCompany.prevDayPriceCents > 0
@@ -476,10 +493,14 @@ export function TerminalApp() {
 
   const filteredTickers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const pinnedSet = new Set(sim.watchlist ?? []);
     return sim.companyOrder.filter((ticker) => {
       const co = sim.companies[ticker];
       if (!co) return false;
-      if (sectorFilter !== "ALL" && co.sector !== sectorFilter) return false;
+      if (sectorFilter === "PINNED" && !pinnedSet.has(ticker)) return false;
+      if (sectorFilter !== "ALL" && sectorFilter !== "PINNED" && co.sector !== sectorFilter) {
+        return false;
+      }
       if (!q) return true;
       return (
         co.ticker.toLowerCase().includes(q) ||
@@ -487,7 +508,7 @@ export function TerminalApp() {
         SECTOR_LABELS[co.sector].toLowerCase().includes(q)
       );
     });
-  }, [sim.companyOrder, sim.companies, sectorFilter, searchQuery]);
+  }, [sim.companyOrder, sim.companies, sim.watchlist, sectorFilter, searchQuery]);
 
   const handleBuy = useCallback((ticker: string, shares: number): string | null => {
     const prev = simRef.current;
@@ -508,8 +529,63 @@ export function TerminalApp() {
     }
     simRef.current = res.state;
     setSim(res.state);
-
     return null;
+  }, []);
+
+  const handleBuyEtf = useCallback((shares: number): string | null => {
+    const res = buyEtfShares(simRef.current, shares);
+    if (!res.ok) {
+      return res.error ?? "ETF order failed.";
+    }
+    simRef.current = res.state;
+    setSim(res.state);
+    return null;
+  }, []);
+
+  const handleSellEtf = useCallback((shares: number): string | null => {
+    const res = sellEtfShares(simRef.current, shares);
+    if (!res.ok) {
+      return res.error ?? "ETF sell failed.";
+    }
+    simRef.current = res.state;
+    setSim(res.state);
+    return null;
+  }, []);
+
+  const handlePlaceLimitOrder = useCallback(
+    (params: {
+      ticker: string;
+      side: "BUY" | "SELL";
+      shares: number;
+      limitPriceCents: number;
+    }): string | null => {
+      const res = placeLimitOrder(simRef.current, params);
+      if (!res.ok) {
+        return res.error ?? "Could not place limit order.";
+      }
+      simRef.current = res.state;
+      setSim(res.state);
+      return null;
+    },
+    []
+  );
+
+  const handleCancelLimitOrder = useCallback((orderId: string) => {
+    const updated = cancelLimitOrder(simRef.current, orderId);
+    simRef.current = updated;
+    setSim(updated);
+  }, []);
+
+  const handleSaveThesis = useCallback((ticker: string, note: string) => {
+    const updated = setPositionThesis(simRef.current, ticker, note);
+    simRef.current = updated;
+    setSim(updated);
+  }, []);
+
+  const handleToggleWatchlist = useCallback((ticker: string) => {
+    const updated = toggleWatchlistTicker(simRef.current, ticker);
+    simRef.current = updated;
+    setSim(updated);
   }, []);
 
   const openDeskTab = (tab: DeskSubTab) => {
@@ -756,6 +832,21 @@ export function TerminalApp() {
                 </div>
               </div>
             </div>
+
+            {/* FPX 24 Market Benchmark & Alpha Strip */}
+            <div className="mt-3 flex items-center justify-between border-t border-white/[0.06] pt-2.5 font-mono text-[11px] tabular-nums">
+              <span className="text-[#8B95A5]">
+                FPX 24{" "}
+                <span className={summary.benchmarkReturnPct >= 0 ? "text-gain" : "text-loss"}>
+                  {summary.benchmarkReturnPct >= 0 ? "+" : ""}
+                  {summary.benchmarkReturnPct.toFixed(2)}%
+                </span>
+              </span>
+              <span className={summary.alphaPct >= 0 ? "text-accent" : "text-warn"}>
+                Alpha {summary.alphaPct >= 0 ? "+" : ""}
+                {summary.alphaPct.toFixed(2)}%
+              </span>
+            </div>
           </div>
 
           {/* Mobile-Only Portfolio Summary when on Portfolio Tab */}
@@ -765,6 +856,9 @@ export function TerminalApp() {
                 sim={sim}
                 summary={summary}
                 onSelectTicker={selectCompany}
+                onBuyEtf={handleBuyEtf}
+                onSellEtf={handleSellEtf}
+                onCancelLimitOrder={handleCancelLimitOrder}
                 currency={currency}
               />
             </div>
@@ -796,6 +890,10 @@ export function TerminalApp() {
               >
                 {SECTOR_PILLS.map((sec) => {
                   const active = sectorFilter === sec.id;
+                  const label =
+                    sec.id === "PINNED" && pinnedWatchlist.length > 0
+                      ? `Pinned (${pinnedWatchlist.length})`
+                      : sec.shortLabel;
                   return (
                     <button
                       key={sec.id}
@@ -808,7 +906,7 @@ export function TerminalApp() {
                           : "text-[#8B95A5] hover:text-[#EDF2F7]"
                       }`}
                     >
-                      {sec.shortLabel}
+                      {label}
                     </button>
                   );
                 })}
@@ -819,6 +917,7 @@ export function TerminalApp() {
               {filteredTickers.map((ticker) => {
                 const co = sim.companies[ticker];
                 const isSelected = co.ticker === activeCompany.ticker;
+                const isPinned = pinnedWatchlist.includes(ticker);
                 const held = sim.portfolio.positions[ticker];
                 const chg =
                   co.status === "ACTIVE" && co.prevDayPriceCents > 0
@@ -827,55 +926,74 @@ export function TerminalApp() {
                 const pos = chg >= 0;
 
                 return (
-                  <button
+                  <div
                     key={ticker}
-                    type="button"
-                    onClick={() => selectCompany(ticker)}
-                    className={`flex w-full items-center justify-between px-4 py-2.5 text-left transition-colors ${
+                    className={`flex w-full items-center transition-colors ${
                       isSelected ? "bg-surface" : "hover:bg-surface/40"
                     }`}
                   >
-                    <div className="min-w-0 pr-2">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-sm font-semibold text-white">
-                          {co.ticker}
-                        </span>
-                        {held && (
-                          <span className="font-mono text-[10px] text-accent">
-                            {held.shares}sh
-                          </span>
-                        )}
-                        {co.status === "BANKRUPT" && (
-                          <span className="font-mono text-[10px] text-loss">BANKRUPT</span>
-                        )}
-                      </div>
-                      <div className="truncate text-xs text-[#9AA5B4]">{co.name}</div>
-                    </div>
-                    <div className="shrink-0 text-right font-mono tabular-nums">
-                      <div className="text-sm text-white">
-                        {formatBaseMoney(co.priceCents, false, currency)}
-                      </div>
-                      <div
-                        className={`text-[11px] ${
-                          co.status === "BANKRUPT"
-                            ? "text-loss"
-                            : pos
-                            ? "text-gain"
-                            : "text-loss"
+                    <button
+                      type="button"
+                      aria-label={isPinned ? `Unpin ${co.ticker}` : `Pin ${co.ticker}`}
+                      aria-pressed={isPinned}
+                      onClick={() => handleToggleWatchlist(ticker)}
+                      className="flex shrink-0 items-center justify-center py-2.5 pl-3 pr-1.5 text-[#6E7888] transition-colors hover:text-accent"
+                    >
+                      <Star
+                        className={`h-3.5 w-3.5 ${
+                          isPinned ? "fill-accent text-accent" : ""
                         }`}
-                      >
-                        {co.status === "BANKRUPT"
-                          ? "Halted"
-                          : `${pos ? "+" : ""}${chg.toFixed(2)}%`}
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => selectCompany(ticker)}
+                      className="flex min-w-0 flex-1 items-center justify-between py-2.5 pl-1 pr-4 text-left"
+                    >
+                      <div className="min-w-0 pr-2">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-sm font-semibold text-white">
+                            {co.ticker}
+                          </span>
+                          {held && (
+                            <span className="font-mono text-[10px] text-accent">
+                              {held.shares}sh
+                            </span>
+                          )}
+                          {co.status === "BANKRUPT" && (
+                            <span className="font-mono text-[10px] text-loss">BANKRUPT</span>
+                          )}
+                        </div>
+                        <div className="truncate text-xs text-[#9AA5B4]">{co.name}</div>
                       </div>
-                    </div>
-                  </button>
+                      <div className="shrink-0 text-right font-mono tabular-nums">
+                        <div className="text-sm text-white">
+                          {formatBaseMoney(co.priceCents, false, currency)}
+                        </div>
+                        <div
+                          className={`text-[11px] ${
+                            co.status === "BANKRUPT"
+                              ? "text-loss"
+                              : pos
+                              ? "text-gain"
+                              : "text-loss"
+                          }`}
+                        >
+                          {co.status === "BANKRUPT"
+                            ? "Halted"
+                            : `${pos ? "+" : ""}${chg.toFixed(2)}%`}
+                        </div>
+                      </div>
+                    </button>
+                  </div>
                 );
               })}
 
               {filteredTickers.length === 0 && (
                 <div className="px-4 py-8 text-center text-xs text-[#8B95A5]">
-                  No companies match &ldquo;{searchQuery}&rdquo;.
+                  {sectorFilter === "PINNED"
+                    ? "No pinned tickers yet. Tap the star beside any company to pin it here."
+                    : `No companies match "${searchQuery}".`}
                 </div>
               )}
             </div>
@@ -1058,8 +1176,12 @@ export function TerminalApp() {
                 currentDay={sim.currentDay}
                 taxConfig={sim.taxConfig}
                 taxLossCarryforwardCents={sim.portfolio.taxLossCarryforwardCents ?? 0}
+                limitOrders={sim.portfolio.limitOrders ?? []}
                 onBuy={handleBuy}
                 onSell={handleSell}
+                onPlaceLimitOrder={handlePlaceLimitOrder}
+                onCancelLimitOrder={handleCancelLimitOrder}
+                onSaveThesis={handleSaveThesis}
                 currency={currency}
               />
             )}
@@ -1069,6 +1191,9 @@ export function TerminalApp() {
                 sim={sim}
                 summary={summary}
                 onSelectTicker={selectCompany}
+                onBuyEtf={handleBuyEtf}
+                onSellEtf={handleSellEtf}
+                onCancelLimitOrder={handleCancelLimitOrder}
                 currency={currency}
               />
             )}
@@ -1148,11 +1273,13 @@ export function TerminalApp() {
           paceMultiplier={paceMultiplier}
           currency={currency}
           taxConfig={resolveTaxConfig(sim.taxConfig)}
+          autoDrip={Boolean(sim.portfolio.autoDrip)}
           lastSavedAtMs={lastSavedAtMs}
           onUpdateClock={handleUpdateClock}
           onUpdatePace={handleUpdatePace}
           onUpdateCurrency={handleUpdateCurrency}
           onToggleTaxes={handleToggleTaxes}
+          onToggleAutoDrip={handleToggleAutoDrip}
           onSwitchMode={handleSwitchMode}
           onExportSave={handleExportSave}
           onImportSave={handleImportSave}

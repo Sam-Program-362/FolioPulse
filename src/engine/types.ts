@@ -186,6 +186,8 @@ export interface Position {
   entryDay: number;
   /** Archived non-factual wire clues encountered during this hold so 200+ day holds preserve early clues */
   encounteredWireClues?: AutopsyWireClue[];
+  /** Optional player-written investment thesis note (surfaced in Loss Autopsies) */
+  thesisNote?: string;
 }
 
 export type TransactionType = "BUY" | "SELL" | "DIVIDEND" | "BANKRUPTCY_WIPEOUT";
@@ -217,6 +219,37 @@ export interface Transaction {
   taxCents?: BaseCents;
   taxTerm?: "STCG" | "LTCG";
   lossOffsetUsedCents?: BaseCents;
+  /** Whole shares automatically purchased via Auto-DRIP on a DIVIDEND transaction */
+  dripShares?: number;
+}
+
+export interface LimitOrder {
+  id: string;
+  ticker: string;
+  side: "BUY" | "SELL";
+  shares: number;
+  limitPriceCents: BaseCents;
+  createdDay: number;
+}
+
+export interface EtfPosition {
+  shares: number;
+  avgCostBasisCents: BaseCents;
+  totalInvestedCents: BaseCents;
+  realizedPnlCents: BaseCents;
+  entryDay: number;
+}
+
+export interface IndexBenchmarkState {
+  ticker: "FPX24";
+  name: string;
+  /** Initial equal-weighted average price of all 24 companies on Day 1 (in BaseCents) */
+  baseAveragePriceCents: number;
+  /** Current index/ETF share price in BaseCents (starts at 10_000 = $100.00) */
+  priceCents: BaseCents;
+  prevDayPriceCents: BaseCents;
+  /** Rolling daily index price history (capped at 260 entries) */
+  priceHistory: BaseCents[];
 }
 
 export interface LossAutopsyHint {
@@ -235,6 +268,8 @@ export interface LossAutopsyHint {
   summary: string;
   /** Information warfare items (Paid PR, Fake Rumors, Delayed Disclosures, Real Leaks) linked to this loss */
   infoWarfareClues: AutopsyWireClue[];
+  /** Player's original investment thesis note at time of exit/bankruptcy, if recorded */
+  thesisNote?: string;
 }
 
 export interface PortfolioState {
@@ -249,6 +284,12 @@ export interface PortfolioState {
   totalTaxesPaidCents?: BaseCents;
   /** Carryforward credit from realized losses & bankruptcies that offsets future capital gains */
   taxLossCarryforwardCents?: BaseCents;
+  /** Good-Til-Cancelled pending limit buy/sell orders */
+  limitOrders?: LimitOrder[];
+  /** Passive holding in the FPX 24 equal-weighted market index ETF */
+  etfPosition?: EtfPosition | null;
+  /** Automatically reinvest quarterly dividends into whole shares of the paying company */
+  autoDrip?: boolean;
 }
 
 export interface ClockConfig {
@@ -283,9 +324,14 @@ export interface SimulationState {
   wireItems: WireItem[];
   /** Developing 2-3 beat multi-day story arcs */
   activeStoryArcs?: ActiveStoryArc[];
+  /** FPX 24 equal-weighted market index benchmark & tradable ETF state */
+  benchmark?: IndexBenchmarkState;
+  /** Player-pinned watchlist tickers */
+  watchlist?: string[];
   nextTxSeq: number;
   nextWireSeq: number;
   nextArcSeq?: number;
+  nextOrderSeq?: number;
 }
 
 export interface AfkMover {
@@ -320,6 +366,9 @@ export interface PortfolioSummary {
   totalTaxesPaidCents: BaseCents;
   taxLossCarryforwardCents: BaseCents;
   totalReturnPct: number;
+  etfValueCents: BaseCents;
+  benchmarkReturnPct: number;
+  alphaPct: number;
   sectorAllocationPct: Partial<Record<SectorId, number>>;
 }
 
@@ -338,4 +387,5 @@ export interface DayStepResult {
   dividendsPaidCents: BaseCents;
   macroChangedTo: MacroPhase | null;
   newWireItems: WireItem[];
+  limitOrdersFilledCount?: number;
 }

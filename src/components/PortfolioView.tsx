@@ -1,31 +1,175 @@
 "use client";
 
-import { AlertTriangle, ArrowUpRight } from "lucide-react";
+import { useState } from "react";
+import { AlertTriangle, ArrowUpRight, BookmarkCheck, Clock, Layers, RefreshCw, X } from "lucide-react";
 import { SECTOR_LABELS } from "@/engine/companies";
 import { calcReturnPct, formatBaseMoney, type CurrencyCode } from "@/engine/currency";
+import { resolveBenchmark } from "@/engine/investingTools";
 import type { PortfolioSummary, SectorId, SimulationState } from "@/engine/types";
 
 interface PortfolioViewProps {
   sim: SimulationState;
   summary: PortfolioSummary;
   onSelectTicker: (ticker: string) => void;
+  onBuyEtf?: (shares: number) => string | null;
+  onSellEtf?: (shares: number) => string | null;
+  onCancelLimitOrder?: (orderId: string) => void;
   currency?: CurrencyCode;
 }
 
-export function PortfolioView({ sim, summary, onSelectTicker, currency = "USD" }: PortfolioViewProps) {
+const WHOLE_NUMBER_RE = /^\d+$/;
+
+export function PortfolioView({
+  sim,
+  summary,
+  onSelectTicker,
+  onBuyEtf,
+  onSellEtf,
+  onCancelLimitOrder,
+  currency = "USD",
+}: PortfolioViewProps) {
+  const [etfQtyInput, setEtfQtyInput] = useState<string>("5");
+  const [etfFeedback, setEtfFeedback] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+
   const positions = Object.values(sim.portfolio.positions);
+  const openOrders = sim.portfolio.limitOrders ?? [];
   const recentTxs = [...sim.portfolio.transactions].reverse().slice(0, 12);
   const autopsies = [...sim.portfolio.lossAutopsies].reverse().slice(0, 6);
   const sectorEntries = Object.entries(summary.sectorAllocationPct) as [SectorId, number][];
 
+  const benchmark = resolveBenchmark(sim);
+  const etfPos = sim.portfolio.etfPosition ?? null;
+  const etfPnlCents = etfPos ? summary.etfValueCents - etfPos.totalInvestedCents : 0;
+  const etfPnlPct = etfPos ? calcReturnPct(etfPos.totalInvestedCents, summary.etfValueCents) : 0;
+  const autoDrip = Boolean(sim.portfolio.autoDrip);
+
+  const parsedEtfQty = WHOLE_NUMBER_RE.test(etfQtyInput.trim()) ? Number(etfQtyInput.trim()) : 0;
+
+  const handleEtfAction = (action: "BUY" | "SELL") => {
+    if (!Number.isSafeInteger(parsedEtfQty) || parsedEtfQty <= 0) {
+      setEtfFeedback({ kind: "err", text: "Enter a whole number of FPX24 shares." });
+      return;
+    }
+    const fn = action === "BUY" ? onBuyEtf : onSellEtf;
+    if (!fn) return;
+    const err = fn(parsedEtfQty);
+    if (err) {
+      setEtfFeedback({ kind: "err", text: err });
+    } else {
+      setEtfFeedback({
+        kind: "ok",
+        text: `${action === "BUY" ? "Bought" : "Sold"} ${parsedEtfQty} FPX24 @ ${formatBaseMoney(
+          benchmark.priceCents,
+          false,
+          currency
+        )}.`,
+      });
+    }
+  };
+
   return (
     <div className="space-y-6">
+      {/* FPX 24 Market Index Benchmark & Tradable ETF */}
+      <div className="rounded-md border border-white/[0.08] bg-surface/50 p-3.5">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
+              <Layers className="h-3.5 w-3.5 text-accent" />
+              <span>FPX 24 Index ETF</span>
+              <span className="rounded bg-white/[0.07] px-1.5 py-0.5 font-mono text-[10px] text-[#9AA5B4]">
+                Equal-Weight 24
+              </span>
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] tabular-nums">
+              <span className="text-white">
+                {formatBaseMoney(benchmark.priceCents, false, currency)}
+              </span>
+              <span className={summary.benchmarkReturnPct >= 0 ? "text-gain" : "text-loss"}>
+                Index {summary.benchmarkReturnPct >= 0 ? "+" : ""}
+                {summary.benchmarkReturnPct.toFixed(2)}%
+              </span>
+              <span className={summary.alphaPct >= 0 ? "text-accent" : "text-warn"}>
+                Your Alpha {summary.alphaPct >= 0 ? "+" : ""}
+                {summary.alphaPct.toFixed(2)}%
+              </span>
+            </div>
+          </div>
+
+          {etfPos && (
+            <div className="text-right font-mono tabular-nums">
+              <div className="text-xs font-semibold text-white">
+                {etfPos.shares} sh · {formatBaseMoney(summary.etfValueCents, false, currency)}
+              </div>
+              <div className={`text-[11px] ${etfPnlCents >= 0 ? "text-gain" : "text-loss"}`}>
+                {etfPnlCents >= 0 ? "+" : ""}
+                {formatBaseMoney(etfPnlCents, false, currency)} ({etfPnlPct >= 0 ? "+" : ""}
+                {etfPnlPct.toFixed(1)}%)
+              </div>
+            </div>
+          )}
+        </div>
+
+        {(onBuyEtf || onSellEtf) && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-white/[0.06] pt-2.5">
+            <input
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              aria-label="FPX24 ETF share quantity"
+              value={etfQtyInput}
+              onChange={(e) => {
+                setEtfQtyInput(e.target.value);
+                setEtfFeedback(null);
+              }}
+              className="w-16 rounded border border-white/[0.12] bg-canvas px-2 py-1 font-mono text-xs text-white tabular-nums focus:border-accent focus:outline-none"
+            />
+            {onBuyEtf && (
+              <button
+                type="button"
+                onClick={() => handleEtfAction("BUY")}
+                className="rounded bg-accent px-2.5 py-1 text-xs font-semibold text-[#081018] transition-opacity hover:opacity-90"
+              >
+                Buy FPX24
+              </button>
+            )}
+            {onSellEtf && (
+              <button
+                type="button"
+                disabled={!etfPos || etfPos.shares === 0}
+                onClick={() => handleEtfAction("SELL")}
+                className="rounded border border-white/[0.12] bg-elevated px-2.5 py-1 text-xs font-medium text-white transition-colors hover:border-white/25 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Sell FPX24
+              </button>
+            )}
+            {etfFeedback && (
+              <span
+                role="status"
+                className={`text-[11px] ${
+                  etfFeedback.kind === "ok" ? "text-gain" : "text-loss"
+                }`}
+              >
+                {etfFeedback.text}
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+
       {/* Holdings List */}
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] pb-2.5">
-          <h3 className="text-xs font-medium uppercase tracking-wider text-[#8B95A5]">
-            Open Positions ({positions.length})
-          </h3>
+          <div className="flex items-center gap-2">
+            <h3 className="text-xs font-medium uppercase tracking-wider text-[#8B95A5]">
+              Open Positions ({positions.length})
+            </h3>
+            {autoDrip && (
+              <span className="inline-flex items-center gap-1 rounded bg-accent/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-accent">
+                <RefreshCw className="h-2.5 w-2.5" />
+                DRIP On
+              </span>
+            )}
+          </div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-[#8B95A5] tabular-nums">
             <span>Divs: {formatBaseMoney(summary.totalDividendsCents, false, currency)}</span>
             <span>Taxes: {formatBaseMoney(summary.totalTaxesPaidCents, false, currency)}</span>
@@ -39,8 +183,8 @@ export function PortfolioView({ sim, summary, onSelectTicker, currency = "USD" }
 
         {positions.length === 0 ? (
           <p className="py-5 text-sm text-[#8B95A5]">
-            No active positions yet. Research a company&apos;s Quarterly Filings and open your first
-            long-term stake from the Trade tab.
+            No active stock positions yet. Research a company&apos;s Quarterly Filings or allocate
+            broadly into the FPX 24 Index ETF above.
           </p>
         ) : (
           <div className="divide-y divide-white/[0.06]">
@@ -57,12 +201,18 @@ export function PortfolioView({ sim, summary, onSelectTicker, currency = "USD" }
                   onClick={() => onSelectTicker(pos.ticker)}
                   className="flex w-full items-center justify-between py-3 text-left transition-colors hover:bg-surface/40"
                 >
-                  <div>
+                  <div className="min-w-0 pr-3">
                     <div className="flex items-center gap-2">
                       <span className="font-mono text-sm font-semibold text-white">
                         {pos.ticker}
                       </span>
                       <span className="text-xs text-[#8B95A5]">{pos.shares} sh</span>
+                      {pos.thesisNote && (
+                        <BookmarkCheck
+                          className="h-3 w-3 shrink-0 text-accent"
+                          aria-label="Has investment thesis note"
+                        />
+                      )}
                       <ArrowUpRight className="h-3 w-3 text-[#8B95A5]" />
                     </div>
                     <div className="mt-0.5 text-xs text-[#9AA5B4]">
@@ -70,7 +220,7 @@ export function PortfolioView({ sim, summary, onSelectTicker, currency = "USD" }
                       {formatBaseMoney(co.priceCents, false, currency)}
                     </div>
                   </div>
-                  <div className="text-right font-mono tabular-nums">
+                  <div className="shrink-0 text-right font-mono tabular-nums">
                     <div className="text-sm text-white">{formatBaseMoney(mv, false, currency)}</div>
                     <div className={`text-xs ${pnl >= 0 ? "text-gain" : "text-loss"}`}>
                       {pnl >= 0 ? "+" : ""}
@@ -85,8 +235,49 @@ export function PortfolioView({ sim, summary, onSelectTicker, currency = "USD" }
         )}
       </div>
 
+      {/* Open GTC Limit Orders */}
+      {openOrders.length > 0 && (
+        <div className="border-t border-white/[0.07] pt-4">
+          <div className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-[#8B95A5]">
+            <Clock className="h-3.5 w-3.5 text-accent" />
+            Open GTC Limit Orders ({openOrders.length})
+          </div>
+          <div className="mt-2 divide-y divide-white/[0.06] font-mono text-xs tabular-nums">
+            {openOrders.map((ord) => (
+              <div key={ord.id} className="flex items-center justify-between gap-2 py-2">
+                <button
+                  type="button"
+                  onClick={() => onSelectTicker(ord.ticker)}
+                  className="flex flex-wrap items-center gap-x-2 text-left hover:text-accent"
+                >
+                  <span className={ord.side === "BUY" ? "text-accent" : "text-warn"}>
+                    {ord.side}
+                  </span>
+                  <span className="font-semibold text-white">{ord.ticker}</span>
+                  <span className="text-[#8B95A5]">×{ord.shares}</span>
+                  <span className="text-[#C2CBD8]">
+                    @ {formatBaseMoney(ord.limitPriceCents, false, currency)}
+                  </span>
+                  <span className="text-[10px] text-[#7A8494]">D{ord.createdDay}</span>
+                </button>
+                {onCancelLimitOrder && (
+                  <button
+                    type="button"
+                    onClick={() => onCancelLimitOrder(ord.id)}
+                    aria-label={`Cancel ${ord.side} limit order for ${ord.ticker}`}
+                    className="rounded p-1 text-[#8B95A5] transition-colors hover:bg-white/10 hover:text-loss"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Sector Allocation */}
-      {sectorEntries.length > 0 && (
+      {(sectorEntries.length > 0 || summary.etfValueCents > 0) && (
         <div className="border-t border-white/[0.07] pt-4">
           <div className="text-xs font-medium uppercase tracking-wider text-[#8B95A5]">
             Sector Exposure
@@ -98,6 +289,14 @@ export function PortfolioView({ sim, summary, onSelectTicker, currency = "USD" }
                 <span className="font-mono text-white tabular-nums">{pct.toFixed(1)}%</span>
               </div>
             ))}
+            {summary.etfValueCents > 0 && summary.investedValueCents > 0 && (
+              <div className="flex items-center gap-2">
+                <span className="text-accent">FPX 24 Index ETF</span>
+                <span className="font-mono text-white tabular-nums">
+                  {((summary.etfValueCents / summary.investedValueCents) * 100).toFixed(1)}%
+                </span>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -121,6 +320,14 @@ export function PortfolioView({ sim, summary, onSelectTicker, currency = "USD" }
                   </span>
                 </div>
                 <p className="mt-1.5 text-xs leading-relaxed text-[#C2CBD8]">{a.summary}</p>
+                {a.thesisNote && (
+                  <div className="mt-2 rounded-md border border-accent/25 bg-accent/5 p-2.5 text-[11px] leading-relaxed text-[#D2DAE6]">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-accent">
+                      Your Original Thesis
+                    </div>
+                    <p className="mt-0.5 italic">&ldquo;{a.thesisNote}&rdquo;</p>
+                  </div>
+                )}
                 {a.infoWarfareClues.length > 0 && (
                   <div className="mt-2.5 space-y-1.5 rounded-md border border-warn/25 bg-warn/5 p-2.5">
                     <div className="text-[10px] font-semibold uppercase tracking-wider text-warn">
@@ -170,6 +377,11 @@ export function PortfolioView({ sim, summary, onSelectTicker, currency = "USD" }
                   </span>
                   <span className="text-white">{tx.ticker}</span>
                   <span className="text-[#8B95A5]">×{tx.shares}</span>
+                  {(tx.dripShares ?? 0) > 0 && (
+                    <span className="rounded bg-accent/15 px-1 py-0.5 text-[10px] text-accent">
+                      DRIP +{tx.dripShares} sh
+                    </span>
+                  )}
                   {(tx.feeCents ?? 0) > 0 && (
                     <span className="text-[10px] text-[#8B95A5]">
                       Fee {formatBaseMoney(tx.feeCents!, false, currency)}

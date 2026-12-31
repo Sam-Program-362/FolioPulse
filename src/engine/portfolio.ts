@@ -171,6 +171,7 @@ export function buildLossAutopsy(params: {
     priceToIntrinsicAtExit,
     summary,
     infoWarfareClues,
+    ...(position.thesisNote ? { thesisNote: position.thesisNote } : {}),
   };
 }
 
@@ -191,6 +192,15 @@ export function getPortfolioSummary(state: SimulationState): PortfolioSummary {
     sectorTotals[company.sector] = (sectorTotals[company.sector] ?? 0) + marketValue;
   }
 
+  const etfPriceCents = state.benchmark?.priceCents ?? 10_000;
+  const etfValueCents = portfolio.etfPosition
+    ? portfolio.etfPosition.shares * etfPriceCents
+    : 0;
+  if (portfolio.etfPosition && etfValueCents > 0) {
+    investedValueCents += etfValueCents;
+    totalUnrealizedPnlCents += etfValueCents - portfolio.etfPosition.totalInvestedCents;
+  }
+
   for (const tx of portfolio.transactions) {
     if (tx.type === "DIVIDEND") {
       totalDividendsCents += tx.totalCents;
@@ -206,6 +216,10 @@ export function getPortfolioSummary(state: SimulationState): PortfolioSummary {
   const totalReturnPct = Number(
     calcReturnPct(portfolio.startingCashCents, totalNetWorthCents).toFixed(2)
   );
+  const benchmarkReturnPct = state.benchmark
+    ? Number(calcReturnPct(10_000, state.benchmark.priceCents).toFixed(2))
+    : 0;
+  const alphaPct = Number((totalReturnPct - benchmarkReturnPct).toFixed(2));
 
   const sectorAllocationPct: Partial<Record<SectorId, number>> = {};
   if (investedValueCents > 0) {
@@ -224,6 +238,9 @@ export function getPortfolioSummary(state: SimulationState): PortfolioSummary {
     totalTaxesPaidCents: portfolio.totalTaxesPaidCents ?? 0,
     taxLossCarryforwardCents: portfolio.taxLossCarryforwardCents ?? 0,
     totalReturnPct,
+    etfValueCents,
+    benchmarkReturnPct,
+    alphaPct,
     sectorAllocationPct,
   };
 }
@@ -294,6 +311,7 @@ export function buyShares(
       : currentFlags,
     entryDay: existing?.entryDay ?? state.currentDay,
     encounteredWireClues: mergeAutopsyClues(existing?.encounteredWireClues, recentClues),
+    ...(existing?.thesisNote ? { thesisNote: existing.thesisNote } : {}),
   };
 
   const tx: Transaction = {

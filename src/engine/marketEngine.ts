@@ -1,5 +1,6 @@
 import { computeIntrinsicValueCents, detectReportRedFlags } from "./companies";
 import { generateDailyWire, MAX_WIRE_ITEMS } from "./infoWarfare";
+import { processPendingLimitOrders, stepBenchmark } from "./investingTools";
 import { toBaseCents } from "./currency";
 import {
   buildLossAutopsy,
@@ -371,17 +372,31 @@ export function stepTradingDay(state: SimulationState): DayStepResult {
         continue;
       }
 
-      // Pay quarterly dividend to player if holding shares (net of withholding tax)
+      // Pay quarterly dividend to player if holding shares (net of withholding tax; supports Auto-DRIP)
       const held = nextPositions[ticker];
       if (held && held.shares > 0 && qRes.dividendPerShareCents > 0) {
         const grossPayout = qRes.dividendPerShareCents * held.shares;
         const divTax = calcDividendTaxCents(grossPayout, state.taxConfig);
         const netPayout = Math.max(0, grossPayout - divTax);
-        nextCashCents += netPayout;
         dividendsPaidCents += netPayout;
         nextTotalTaxesPaidCents += divTax;
+
+        const autoDripEnabled = Boolean(state.portfolio.autoDrip);
+        const dripShares =
+          autoDripEnabled && co.status === "ACTIVE" && co.priceCents > 0
+            ? Math.floor(netPayout / co.priceCents)
+            : 0;
+        const reinvestCost = dripShares * co.priceCents;
+        const cashCredit = Math.max(0, netPayout - reinvestCost);
+        nextCashCents += cashCredit;
+
+        const updatedShares = held.shares + dripShares;
+        const updatedInvested = held.totalInvestedCents + reinvestCost;
         nextPositions[ticker] = {
           ...held,
+          shares: updatedShares,
+          totalInvestedCents: updatedInvested,
+          avgCostBasisCents: Math.round(updatedInvested / updatedShares),
           dividendsReceivedCents: held.dividendsReceivedCents + netPayout,
         };
         newTransactions.push({
@@ -393,6 +408,7 @@ export function stepTradingDay(state: SimulationState): DayStepResult {
           priceCents: qRes.dividendPerShareCents,
           totalCents: netPayout,
           ...(divTax > 0 ? { taxCents: divTax } : {}),
+          ...(dripShares > 0 ? { dripShares } : {}),
         });
         nextTxSeq += 1;
       }
@@ -507,6 +523,7 @@ export function stepTradingDay(state: SimulationState): DayStepResult {
     companies: nextCompanies,
     wireItems: nextWireItems,
     activeStoryArcs: wireRes.activeStoryArcs,
+    benchmark: stepBenchmark(state.benchmark, nextCompanies, state.companyOrder),
     nextTxSeq,
     nextWireSeq: wireRes.nextWireSeq,
     nextArcSeq: wireRes.nextArcSeq,
@@ -524,13 +541,17 @@ export function stepTradingDay(state: SimulationState): DayStepResult {
     },
   };
 
-  const summary = getPortfolioSummary(intermediateState);
+  // 5. Evaluate open Good-Til-Cancelled (GTC) limit orders against today's closing prices
+  const limitRes = processPendingLimitOrders(intermediateState);
+  const afterLimitsState = limitRes.state;
+
+  const summary = getPortfolioSummary(afterLimitsState);
   const finalState: SimulationState = {
-    ...intermediateState,
+    ...afterLimitsState,
     portfolio: {
-      ...intermediateState.portfolio,
+      ...afterLimitsState.portfolio,
       netWorthHistory: [
-        ...intermediateState.portfolio.netWorthHistory.slice(-259),
+        ...afterLimitsState.portfolio.netWorthHistory.slice(-259),
         summary.totalNetWorthCents,
       ],
     },
@@ -543,5 +564,6 @@ export function stepTradingDay(state: SimulationState): DayStepResult {
     dividendsPaidCents,
     macroChangedTo,
     newWireItems: wireRes.newItems,
+    limitOrdersFilledCount: limitRes.filledCount,
   };
 }
