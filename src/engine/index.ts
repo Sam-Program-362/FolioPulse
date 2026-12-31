@@ -4,8 +4,9 @@ import { seedInitialWire } from "./infoWarfare";
 import { createInitialBenchmark } from "./investingTools";
 import { nextInt, normalizeSeed } from "./rng";
 import { DEFAULT_TAX_CONFIG } from "./taxes";
+import { applyScenarioToUniverse, getScenarioConfig } from "./scenariosAndScorecard";
 import { DEFAULT_CLOCK_CONFIG } from "./timeEngine";
-import type { ClockConfig, SimulationState, TaxConfig } from "./types";
+import type { ClockConfig, ScenarioId, SimulationState, TaxConfig } from "./types";
 
 export interface InitSimulationOptions {
   seed?: number;
@@ -13,12 +14,16 @@ export interface InitSimulationOptions {
   startingCashCents?: number;
   clock?: Partial<Omit<ClockConfig, "lastActiveTimestampMs">>;
   taxConfig?: Partial<TaxConfig>;
+  scenarioId?: ScenarioId;
   nowTimestampMs?: number;
 }
 
 export function createInitialSimulation(options: InitSimulationOptions = {}): SimulationState {
   const seed = normalizeSeed(options.seed ?? 20261229);
   let rng = seed;
+
+  const scenarioId: ScenarioId = options.scenarioId ?? "STANDARD";
+  const scenarioCfg = getScenarioConfig(scenarioId);
 
   let startingCashCents: number;
   if (
@@ -27,6 +32,8 @@ export function createInitialSimulation(options: InitSimulationOptions = {}): Si
     options.startingCashCents > 0
   ) {
     startingCashCents = Math.round(options.startingCashCents);
+  } else if (scenarioCfg.defaultStartingCashCents) {
+    startingCashCents = scenarioCfg.defaultStartingCashCents;
   } else {
     // Randomize starting capital in clean $500 increments between $8,000 and $15,000
     const step = nextInt(rng, 16, 30);
@@ -34,13 +41,18 @@ export function createInitialSimulation(options: InitSimulationOptions = {}): Si
     startingCashCents = toBaseCents(step.value * 500);
   }
 
-  const macroDur = nextInt(rng, 90, 150);
-  rng = macroDur.nextState;
-
   const universe = createInitialCompanies(rng);
   rng = universe.rngState;
 
-  const initialWire = seedInitialWire(universe.companies, universe.companyOrder, rng);
+  const scen = applyScenarioToUniverse(
+    universe.companies,
+    universe.companyOrder,
+    scenarioId,
+    rng
+  );
+  rng = scen.rngState;
+
+  const initialWire = seedInitialWire(scen.companies, universe.companyOrder, rng);
   rng = initialWire.rngState;
 
   const nowMs = options.nowTimestampMs ?? Date.now();
@@ -49,10 +61,10 @@ export function createInitialSimulation(options: InitSimulationOptions = {}): Si
     seed,
     rngState: rng,
     currentDay: 1,
-    macroPhase: "EXPANSION",
-    macroDaysRemaining: macroDur.value,
-    interestRateBps: 400,
-    companies: universe.companies,
+    macroPhase: scen.macroPhase,
+    macroDaysRemaining: scen.macroDaysRemaining,
+    interestRateBps: scen.interestRateBps,
+    companies: scen.companies,
     companyOrder: universe.companyOrder,
     portfolio: {
       startingCashCents,
@@ -65,7 +77,7 @@ export function createInitialSimulation(options: InitSimulationOptions = {}): Si
       taxLossCarryforwardCents: 0,
       limitOrders: [],
       etfPosition: null,
-      autoDrip: false,
+      autoDrip: scenarioCfg.defaultAutoDrip ?? false,
     },
     clock: {
       ...DEFAULT_CLOCK_CONFIG,
@@ -78,12 +90,15 @@ export function createInitialSimulation(options: InitSimulationOptions = {}): Si
     },
     wireItems: initialWire.items,
     activeStoryArcs: [],
-    benchmark: createInitialBenchmark(universe.companies, universe.companyOrder),
+    benchmark: createInitialBenchmark(scen.companies, universe.companyOrder),
     watchlist: [],
+    corporateActions: [],
+    scenarioId,
     nextTxSeq: 1,
     nextWireSeq: initialWire.nextWireSeq,
     nextArcSeq: 1,
     nextOrderSeq: 1,
+    nextCorporateActionSeq: 1,
   };
 }
 
@@ -101,3 +116,4 @@ export * from "./newsArcs";
 export * from "./investingTools";
 export * from "./screener";
 export * from "./corporateActions";
+export * from "./scenariosAndScorecard";

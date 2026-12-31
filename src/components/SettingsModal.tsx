@@ -9,6 +9,7 @@ import {
   Download,
   GraduationCap,
   HardDrive,
+  Keyboard,
   Map,
   Receipt,
   RefreshCw,
@@ -21,11 +22,13 @@ import {
 import type { GameMode } from "@/engine/academy";
 import { CURRENCY_CONFIGS, SUPPORTED_CURRENCIES, type CurrencyCode } from "@/engine/currency";
 import { TAX_REGIMES_BY_CURRENCY } from "@/engine/taxes";
-import type { ClockMode, TaxConfig } from "@/engine/types";
+import { getScenarioConfig } from "@/engine/scenariosAndScorecard";
+import type { ClockMode, ScenarioId, TaxConfig } from "@/engine/types";
 import { BrandMark } from "./BrandMark";
 
 interface SettingsModalProps {
   gameMode: GameMode;
+  scenarioId?: ScenarioId;
   calendarLabel: string;
   clockMode: ClockMode;
   maxOfflineDaysCap: number | null;
@@ -62,6 +65,7 @@ const PACE_OPTIONS: { label: string; value: 0.5 | 1 | 2 }[] = [
 
 export function SettingsModal({
   gameMode,
+  scenarioId = "STANDARD",
   calendarLabel,
   clockMode,
   maxOfflineDaysCap,
@@ -132,6 +136,7 @@ export function SettingsModal({
   };
 
   const oppositeMode: GameMode = gameMode === "ACADEMY" ? "SANDBOX" : "ACADEMY";
+  const scenarioCfg = getScenarioConfig(scenarioId);
 
   return (
     <div
@@ -185,8 +190,13 @@ export function SettingsModal({
                 <Compass className="h-4 w-4 text-accent" />
               )}
               <div>
-                <div className="font-semibold">
-                  {gameMode === "ACADEMY" ? "Academy Mode" : "Sandbox Mode"}
+                <div className="flex flex-wrap items-center gap-1.5 font-semibold">
+                  <span>{gameMode === "ACADEMY" ? "Academy Mode" : "Sandbox Mode"}</span>
+                  {scenarioId !== "STANDARD" && (
+                    <span className="rounded bg-accent/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-accent">
+                      {scenarioCfg.name}
+                    </span>
+                  )}
                 </div>
                 <div className="text-[11px] text-[#8B95A5]">
                   {gameMode === "ACADEMY"
@@ -550,6 +560,34 @@ export function SettingsModal({
               {ioStatus.text}
             </p>
           )}
+        </div>
+
+        {/* 4b. Desktop Keyboard Shortcuts */}
+        <div className="mt-4 hidden space-y-2 border-t border-white/[0.08] pt-4 sm:block">
+          <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-[#8B95A5]">
+            <Keyboard className="h-3.5 w-3.5 text-accent" />
+            Desktop Keyboard Shortcuts
+          </div>
+          <div className="grid grid-cols-2 gap-1.5 text-[11px] text-[#B4BECC]">
+            {[
+              { keys: "Space", desc: "Play / Pause clock" },
+              { keys: ". or N", desc: "Advance +1 trading day" },
+              { keys: "/", desc: "Focus company search" },
+              { keys: "1 / 2 / 3", desc: "Trade / Filings / Portfolio" },
+              { keys: "S", desc: "Open Settings" },
+              { keys: "Esc", desc: "Close active modal" },
+            ].map((sc) => (
+              <div
+                key={sc.keys}
+                className="flex items-center justify-between gap-2 rounded border border-white/[0.06] bg-surface/40 px-2.5 py-1.5"
+              >
+                <span className="text-[#9AA5B4]">{sc.desc}</span>
+                <kbd className="rounded border border-white/[0.14] bg-canvas px-1.5 py-0.5 font-mono text-[10px] text-white">
+                  {sc.keys}
+                </kbd>
+              </div>
+            ))}
+          </div>
         </div>
 
         {/* 5. Help & Interface Tour */}

@@ -4,6 +4,7 @@ import { useState } from "react";
 import {
   AlertTriangle,
   ArrowUpRight,
+  Award,
   BookmarkCheck,
   Clock,
   Layers,
@@ -14,6 +15,7 @@ import {
 import { SECTOR_LABELS } from "@/engine/companies";
 import { calcReturnPct, formatBaseMoney, type CurrencyCode } from "@/engine/currency";
 import { resolveBenchmark } from "@/engine/investingTools";
+import { evaluateInvestorScorecard, type ScorecardGrade } from "@/engine/scenariosAndScorecard";
 import type { CorporateActionType, PortfolioSummary, SectorId, SimulationState } from "@/engine/types";
 import { EquityCurveChart } from "./EquityCurveChart";
 
@@ -37,6 +39,14 @@ const SECTOR_BAR_COLORS: Record<SectorId | "FPX24", string> = {
   FINANCE: "#A855F7",
   STARTUPS: "#FB7185",
   FPX24: "#64748B",
+};
+
+const GRADE_TONES: Record<ScorecardGrade, string> = {
+  S: "border-accent/50 bg-accent/20 text-accent",
+  A: "border-gain/50 bg-gain/15 text-gain",
+  B: "border-accent/35 bg-accent/10 text-[#EDF2F7]",
+  C: "border-warn/40 bg-warn/15 text-warn",
+  D: "border-loss/40 bg-loss/15 text-loss",
 };
 
 const ACTION_BADGE_STYLES: Record<CorporateActionType, { label: string; tone: string }> = {
@@ -70,6 +80,7 @@ export function PortfolioView({
   const etfPnlCents = etfPos ? summary.etfValueCents - etfPos.totalInvestedCents : 0;
   const etfPnlPct = etfPos ? calcReturnPct(etfPos.totalInvestedCents, summary.etfValueCents) : 0;
   const autoDrip = Boolean(sim.portfolio.autoDrip);
+  const scorecard = evaluateInvestorScorecard(sim);
 
   const allocationSegments: { key: SectorId | "FPX24"; label: string; pct: number; color: string }[] = [
     ...sectorEntries.map(([sec, pct]) => ({
@@ -208,6 +219,60 @@ export function PortfolioView({
             )}
           </div>
         )}
+      </div>
+
+      {/* Investor Style Scorecard */}
+      <div className="rounded-md border border-white/[0.08] bg-surface/50 p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Award className="h-4 w-4 shrink-0 text-accent" />
+            <div>
+              <div className="text-[10px] font-medium uppercase tracking-wider text-[#8B95A5]">
+                Investor Style Scorecard
+              </div>
+              <div className="text-xs font-semibold text-white">{scorecard.archetype}</div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 font-mono tabular-nums">
+            <span className="text-[11px] text-[#9AA5B4]">{scorecard.overallScore}/100</span>
+            <span
+              className={`inline-flex h-7 w-7 items-center justify-center rounded-md border text-xs font-bold ${GRADE_TONES[scorecard.grade]}`}
+              aria-label={`Investor grade ${scorecard.grade}`}
+            >
+              {scorecard.grade}
+            </span>
+          </div>
+        </div>
+
+        <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2.5">
+          {scorecard.pillars.map((pillar) => (
+            <div key={pillar.id}>
+              <div className="flex items-baseline justify-between gap-1 text-[11px]">
+                <span className="font-medium text-[#C2CBD8]">{pillar.label}</span>
+                <span className="font-mono text-[10px] text-white tabular-nums">
+                  {pillar.score}
+                </span>
+              </div>
+              <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-canvas">
+                <div
+                  className={`h-full rounded-full ${
+                    pillar.score >= 75
+                      ? "bg-gain"
+                      : pillar.score >= 55
+                      ? "bg-accent"
+                      : "bg-warn"
+                  }`}
+                  style={{ width: `${pillar.score}%` }}
+                />
+              </div>
+              <div className="mt-0.5 truncate text-[10px] text-[#8B95A5]">{pillar.detail}</div>
+            </div>
+          ))}
+        </div>
+
+        <p className="mt-3 border-t border-white/[0.06] pt-2 text-[11px] leading-relaxed text-[#A3AEBE]">
+          <span className="font-semibold text-accent">Tip:</span> {scorecard.coachingTip}
+        </p>
       </div>
 
       {/* Holdings List */}

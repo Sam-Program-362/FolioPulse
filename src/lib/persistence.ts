@@ -1,6 +1,6 @@
 import type { GameMode } from "@/engine/academy";
 import { isValidCurrencyCode, type CurrencyCode } from "@/engine/currency";
-import type { MacroPhase, SectorId, SimulationState } from "@/engine/types";
+import type { MacroPhase, ScenarioId, SectorId, SimulationState } from "@/engine/types";
 
 export const SAVE_SCHEMA_VERSION = 1 as const;
 export const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
@@ -56,6 +56,13 @@ const VALID_WIRE_CATEGORIES = new Set([
   "EARNINGS_CALENDAR",
   "MACRO",
   "INFO_WARFARE",
+]);
+
+const VALID_SCENARIO_IDS = new Set<ScenarioId>([
+  "STANDARD",
+  "RECESSION_CRUNCH",
+  "HYPE_BUBBLE",
+  "DIVIDEND_RETIREMENT",
 ]);
 
 const VALID_ARC_KINDS = new Set([
@@ -418,6 +425,13 @@ export function parseAndValidateSession(
         return { ok: false, error: "Corrupted corporate action record in save file." };
       }
     }
+  }
+
+  if (
+    sim.scenarioId !== undefined &&
+    (typeof sim.scenarioId !== "string" || !VALID_SCENARIO_IDS.has(sim.scenarioId as ScenarioId))
+  ) {
+    return { ok: false, error: "Invalid scenarioId in save file." };
   }
 
   if (
